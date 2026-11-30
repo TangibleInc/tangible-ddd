@@ -11,6 +11,7 @@ use TangibleDDD\Infra\Consumers\ConsumerRegistry;
 use TangibleDDD\Infra\DDDConfig;
 use TangibleDDD\Tests\Fakes\Acme\Domain\LicenseIssued;
 use TangibleDDD\Tests\Fakes\Acme\Infra\Config as AcmeConfig;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 /**
  * The act side of the touches lane (owner ruling 2026-07-19: NO
@@ -48,7 +49,8 @@ class ActFootprintTest extends TestCase {
     $config = new DDDConfig(prefix: 'acmeact' . ++self::$prefix_seq, namespace_root: 'AcmeAct\\Tests', version: 't');
     $wpdb = $this->createMock(\wpdb::class);
     $wpdb->method('prepare')->willReturnCallback(static fn ($sql) => $sql);
-    $wpdb->method('get_var')->willReturnCallback(static fn () => $config->table('command_audit'));
+    FakeSchema::reset();
+    FakeSchema::install($config);
     $wpdb->method('insert')->willReturnCallback(function ($table, $row) {
       $this->inserts[] = [$table, $row];
       return true;

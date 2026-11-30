@@ -62,7 +62,8 @@ final class EventSealE2ETest extends CommandIntegrationTestCase
         tangible_datastream_install_captured_events_table(new DatastreamConfig($wpdb->prefix));
 
         require_once dirname(__DIR__, 3) . '/ddd-wordpress/tables.php';
-        \TangibleDDD\WordPress\install_outbox_tables(
+        require_once dirname(__DIR__, 3) . '/ddd-wordpress/migrations.php';
+        \TangibleDDD\WordPress\ddd_maybe_migrate(
             \Tangible\Datastream\WordPress\DI\di()->get(IDDDConfig::class)
         );
     }

@@ -329,57 +329,17 @@ function install_behaviour_workflow_item_tables(IDDDConfig $config): void {
 }
 
 /**
- * Probe whether a table is reachable by query.
- *
- * NOT `SHOW TABLES` — the WP test harness creates tables as TEMPORARY,
- * which SHOW TABLES never lists, so a SHOW-based probe reads every
- * consumer integration-test environment as "feature off" (process
- * discovery skipped, outbox lane closed). A SELECT under suppressed
- * errors sees temporary and permanent tables alike; existence = the
- * query didn't error (0 rows is still an int, error returns false).
- */
-function table_reachable(string $table): bool {
-  global $wpdb;
-
-  $suppress = $wpdb->suppress_errors();
-  $found = $wpdb->query("SELECT 1 FROM `{$table}` LIMIT 1");
-  $wpdb->suppress_errors($suppress);
-
-  return false !== $found;
-}
-
-/**
- * Check if outbox tables exist.
+ * Whether the outbox tables are installed. Read from the schema version, not
+ * probed: see ddd_schema_at_least().
  */
 function outbox_enabled(IDDDConfig $config): bool {
-  global $wpdb;
-
-  static $cache = [];
-  $key = $config->prefix();
-
-  if (isset($cache[$key])) {
-    return $cache[$key];
-  }
-
-  $cache[$key] = table_reachable($wpdb->prefix . $config->prefix() . '_integration_outbox');
-
-  return $cache[$key];
+  return ddd_schema_at_least($config, 1);
 }
 
 /**
- * Check if process tables exist.
+ * Whether the process tables are installed. Read from the schema version,
+ * not probed: see ddd_schema_at_least().
  */
 function processes_enabled(IDDDConfig $config): bool {
-  global $wpdb;
-
-  static $cache = [];
-  $key = $config->prefix();
-
-  if (isset($cache[$key])) {
-    return $cache[$key];
-  }
-
-  $cache[$key] = table_reachable($wpdb->prefix . $config->prefix() . '_long_processes');
-
-  return $cache[$key];
+  return ddd_schema_at_least($config, 1);
 }

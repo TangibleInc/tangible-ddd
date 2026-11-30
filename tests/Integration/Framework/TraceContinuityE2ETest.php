@@ -49,7 +49,8 @@ final class TraceContinuityE2ETest extends IntegrationTestCase
         parent::setUpBeforeClass();
 
         require_once dirname(__DIR__, 3) . '/ddd-wordpress/tables.php';
-        \TangibleDDD\WordPress\install_outbox_tables(
+        require_once dirname(__DIR__, 3) . '/ddd-wordpress/migrations.php';
+        \TangibleDDD\WordPress\ddd_maybe_migrate(
             \Tangible\Datastream\WordPress\DI\di()->get(IDDDConfig::class)
         );
     }

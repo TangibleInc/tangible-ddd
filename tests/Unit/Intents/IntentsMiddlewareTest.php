@@ -22,6 +22,7 @@ use TangibleDDD\Tests\Fakes\Intents\FakeInnerCommand;
 use TangibleDDD\Tests\Fakes\Intents\FakeOtherInnerCommand;
 use TangibleDDD\Tests\Fakes\Intents\FakeOuterCommand;
 use TangibleDDD\Tests\Fakes\Intents\FakeTransactionalOuterCommand;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 /**
  * The guard captures inside a window; the act checks at its end. The bus is
@@ -60,7 +61,6 @@ class IntentsMiddlewareTest extends TestCase {
     IntentWindows::reset();
   }
 
-  /** $prefix must be unique per test: command_audit_enabled() caches per prefix. */
   private function make_bus(string $prefix, bool $audit_enabled = true): CommandBus {
     $config = new class($prefix) implements IDDDConfig {
       public function __construct(private string $p) {}
@@ -74,14 +74,13 @@ class IntentsMiddlewareTest extends TestCase {
       public function version(): string { return $this->p; }
     };
 
+    // The audit table and its intents column are installed: current schema.
+    FakeSchema::reset();
+    if( $audit_enabled ) {
+      FakeSchema::install($config);
+    }
+
     $wpdb = $this->createMock(\wpdb::class);
-    // The audit table exists (SHOW TABLES) and so does its intents column
-    // (information_schema count).
-    $wpdb->method('get_var')->willReturnCallback(
-      fn(string $sql) => str_contains($sql, 'information_schema.COLUMNS')
-        ? 1
-        : ($audit_enabled ? $config->table('command_audit') : null)
-    );
     $wpdb->method('prepare')->willReturnArgument(0);
     $wpdb->method('insert')->willReturnCallback(function($table, $row) {
       $this->inserts[] = $row;

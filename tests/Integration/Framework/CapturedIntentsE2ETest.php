@@ -22,6 +22,8 @@ use TangibleDDD\Tests\Integration\CommandIntegrationTestCase;
 use function TangibleDDD\WordPress\ddd_maybe_migrate;
 use function TangibleDDD\WordPress\ddd_schema_version_key;
 
+use const TangibleDDD\WordPress\DDD_SCHEMA_VERSION;
+
 /**
  * E2E — captured intents through real WordPress + MySQL.
  *
@@ -167,7 +169,7 @@ final class CapturedIntentsE2ETest extends CommandIntegrationTestCase
         );
         $this->assertSame('0', $this->captured_event_count(), 'The captured command must not have run');
 
-        $this->assertSame(8, (int) get_option(ddd_schema_version_key($this->config)));
+        $this->assertSame(DDD_SCHEMA_VERSION, (int) get_option(ddd_schema_version_key($this->config)));
         $this->assertSame(
             '1',
             $this->wpdb->get_var($this->wpdb->prepare(

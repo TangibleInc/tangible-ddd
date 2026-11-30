@@ -5,46 +5,20 @@ namespace TangibleDDD\WordPress;
 use TangibleDDD\Infra\IDDDConfig;
 
 /**
- * Check if command auditing is enabled (table exists).
+ * Whether command auditing is enabled: the audit table is installed. Read
+ * from the schema version, not probed: see ddd_schema_at_least().
  */
 function command_audit_enabled(IDDDConfig $config): bool {
-  static $enabled = [];
-  $prefix = $config->prefix();
-
-  if (isset($enabled[$prefix])) {
-    return $enabled[$prefix];
-  }
-
-  global $wpdb;
-
-  $table = $config->table('command_audit');
-  $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table));
-  $enabled[$prefix] = ((string) $found === $table);
-
-  return $enabled[$prefix];
+  return ddd_schema_at_least($config, 1);
 }
 
 /**
  * Whether command_audit has its intents column (schema v8). A consumer that
  * has not migrated yet must keep finalising its audit rows, so the intents
- * write is skipped until the column exists. Only a positive answer is
- * cached per prefix: a long-lived worker that outlives the migration must
- * start writing intents without a restart.
+ * write is skipped until the migration has run.
  */
 function command_audit_has_intents_column(IDDDConfig $config): bool {
-  static $present = [];
-  $prefix = $config->prefix();
-
-  if (isset($present[$prefix])) {
-    return true;
-  }
-
-  if( ddd_column_exists($config->table('command_audit'), 'intents') ) {
-    $present[$prefix] = true;
-    return true;
-  }
-
-  return false;
+  return ddd_schema_at_least($config, 8);
 }
 
 /**
