@@ -5,7 +5,7 @@
 half of the same outbox/dispatch machinery that doc re-types.
 
 Shipped (fold-in variant): `IOutboxRepository::set_pause/clear_pause/is_paused` +
-`fetch_pending` exclusion (ddd-src/Infra/Persistence/OutboxRepository.php); `OutboxProcessor`
+`fetch_pending` exclusion (packages/ddd-wp/src/Infra/Persistence/OutboxRepository.php); `OutboxProcessor`
 + `ProcessingResult` moved to `Infra\Services`; datastream `Pause/ResumeDeliveryCommand` +
 handlers → declared hold `{holder:'delivery_panic', selector:EventReadyForDelivery, until:-1}`;
 `EmergencyStopService` re-backed by the pause hold; `DeliveryService` stop-gap removed;

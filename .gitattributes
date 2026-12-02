@@ -1,0 +1,35 @@
+# Release artifact of tangible/ddd (register 1.1, 1.5; report F-15).
+# A dist archive carries the root files, loader/, packages/ddd-core and
+# packages/ddd-wp from one commit. Everything below is development-only.
+# Patterns are anchored and name the directory itself: git archive skips an
+# export-ignored directory as a whole. Guarded by ReleaseArtifactTest.
+#
+# Three documents ship, because a consumer's AGENTS.md links to them inside
+# vendor/ (0.6.8): docs/agents.md, docs/modeling-rules.md and the tangible-ddd
+# skill. So docs/ and .claude/ are ignored by their children, not as a whole,
+# and those paths are reset to unspecified. Guarded by
+# DocumentationCurrentnessTest.
+
+/tests                      export-ignore
+/tools                      export-ignore
+/docs/*                     export-ignore
+/docs/agents.md             !export-ignore
+/docs/modeling-rules.md     !export-ignore
+/examples                   export-ignore
+/packages/ddd-symfony       export-ignore
+/packages/ddd-conformance   export-ignore
+/packages/*/tests           export-ignore
+
+/.github                    export-ignore
+/.claude/*                  export-ignore
+/.claude/skills             !export-ignore
+/.claude/skills/*           export-ignore
+/.claude/skills/tangible-ddd !export-ignore
+/phpunit.xml                export-ignore
+/phpunit.integration.xml    export-ignore
+/phpstan*.neon              export-ignore
+/deptrac.yaml               export-ignore
+/.php-cs-fixer.dist.php     export-ignore
+/.gitattributes             export-ignore
+/.gitignore                 export-ignore
+/with-love-from-codex-for-opus.md export-ignore

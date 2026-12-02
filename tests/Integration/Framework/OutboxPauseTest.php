@@ -30,8 +30,8 @@ final class OutboxPauseTest extends IntegrationTestCase
     {
         parent::setUpBeforeClass();
         $config = \Tangible\Datastream\WordPress\DI\di()->get(IDDDConfig::class);
-        require_once dirname(__DIR__, 3) . '/ddd-wordpress/tables.php';
-        require_once dirname(__DIR__, 3) . '/ddd-wordpress/migrations.php';
+        require_once dirname(__DIR__, 3) . '/packages/ddd-wp/wordpress/tables.php';
+        require_once dirname(__DIR__, 3) . '/packages/ddd-wp/wordpress/migrations.php';
         \TangibleDDD\WordPress\ddd_maybe_migrate($config);
     }
 
@@ -62,6 +62,10 @@ final class OutboxPauseTest extends IntegrationTestCase
         $this->outbox->clear_pause('w');
         delete_option($this->pauses_option);
         wp_cache_delete($this->pauses_option, 'options');
+        // Since schema v9 the pause option is autoloaded, so its cached value
+        // lives in the alloptions entry, not under its own key.
+        wp_cache_delete('alloptions', 'options');
+        wp_cache_delete('notoptions', 'options');
         $this->wpdb->query($this->wpdb->prepare(
             "DELETE FROM `{$this->outbox_table}` WHERE correlation_id LIKE %s",
             self::CORRELATION_PREFIX . '%'

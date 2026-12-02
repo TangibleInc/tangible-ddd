@@ -102,16 +102,135 @@ class LoaderIdentityTest extends TestCase
         }
     }
 
+    /**
+     * The PHP floor, stated once per artifact, must agree everywhere.
+     *
+     * The locked Symfony 7.4 graph and PHPUnit 11 already need 8.2 (register
+     * X2, report F-1), so `>=8.1` in the manifest and `Requires PHP: 8.1` in
+     * the header claimed a floor nothing could run on. The plugin header is
+     * what WordPress enforces at activation; composer.json is what Composer
+     * enforces at install. Each packages/* manifest is a separately
+     * installable artifact and carries the same floor (register section 2).
+     */
+    public function test_the_php_floor_agrees_across_header_and_every_manifest(): void
+    {
+        preg_match('/^\s*\*\s*Requires PHP:\s*(\S+)/m', $this->source, $m);
+        $this->assertSame(self::PHP_FLOOR, $m[1] ?? '(no Requires PHP header)', 'Plugin header Requires PHP.');
+
+        foreach ($this->manifests() as $rel => $manifest) {
+            $this->assertSame(
+                '>=' . self::PHP_FLOOR,
+                $manifest['require']['php'] ?? '(no php requirement)',
+                "{$rel} must require php >=" . self::PHP_FLOOR . ' (register section 2).'
+            );
+        }
+    }
+
+    /**
+     * No manifest may pin a version that disagrees with the loader identity.
+     *
+     * Composer takes the root version from the VCS tag, and each package
+     * resolves siblings through `self.version`, so a stale `version` field in
+     * any manifest would silently shadow the tag. Either leave it out (the
+     * default) or keep it equal to the plugin header.
+     */
+    public function test_no_manifest_declares_a_version_other_than_the_header(): void
+    {
+        foreach ($this->manifests() as $rel => $manifest) {
+            if (!array_key_exists('version', $manifest)) {
+                $this->addToAssertionCount(1);
+                continue;
+            }
+            $this->assertSame(
+                $this->header_version(),
+                $manifest['version'],
+                "{$rel} declares a version that disagrees with the plugin header."
+            );
+        }
+    }
+
+    /**
+     * The version-unique Composer files entry (register 1.1 and 1.5, B1, D-2).
+     *
+     * Composer dedups `files` entries across vendor trees by package name plus
+     * relative path (`vendor/composer/autoload_real.php`), so a copy whose
+     * entry is `tangible-ddd.php` is never included once any legacy copy's
+     * `tangible-ddd.php` has run: the baseline load.legacy-first shows the
+     * newer copy silently absent. The entry therefore carries the release
+     * slug, and a stale entry from an earlier release must not survive.
+     */
+    public function test_the_composer_files_entry_is_the_version_unique_loader_of_this_release(): void
+    {
+        $slug = str_replace(['.', '-'], '_', $this->header_version());
+        $root = dirname(__DIR__, 3);
+        $entry = "loader/tangible-ddd-{$slug}.php";
+
+        $manifest = json_decode((string) file_get_contents($root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(
+            [$entry, 'packages/ddd-core/src/Domain/Shared/assert.php'],
+            $manifest['autoload']['files'] ?? null,
+            'The root files entry is the version-unique loader, then the guarded assert helper (register 1.1).'
+        );
+
+        $this->assertFileExists($root . '/' . $entry);
+        $this->assertSame(
+            [$root . '/' . $entry],
+            glob($root . '/loader/tangible-ddd-*.php'),
+            'Exactly one version-unique entry ships; an entry of an earlier release would register twice.'
+        );
+
+        $source = (string) file_get_contents($root . '/' . $entry);
+        $this->assertStringContainsString("require_once __DIR__ . '/../tangible-ddd.php';", $source);
+        $this->assertDoesNotMatchRegularExpression(
+            '/\bfunction\s+\w+\s*\(|\bclass\s+\w+|\bdefine\s*\(/',
+            $source,
+            'The entry only forwards; every symbol stays in tangible-ddd.php, guarded.'
+        );
+    }
+
+    public function test_the_procedural_files_load_from_the_ddd_wp_package(): void
+    {
+        preg_match('/\$procedural\s*=\s*\[(.*?)\];/s', $this->source, $m);
+        preg_match_all("/'([^']+\\.php)'/", $m[1] ?? '', $entries);
+
+        $this->assertNotEmpty($entries[1]);
+        foreach ($entries[1] as $rel) {
+            $this->assertMatchesRegularExpression(
+                '#^packages/ddd-(core/src|wp/wordpress)/#',
+                $rel,
+                "{$rel}: the winner loads the moved files directly, not through the legacy forwarding paths."
+            );
+            $this->assertFileExists(dirname(__DIR__, 3) . '/' . $rel, "the winner would skip {$rel} silently");
+        }
+    }
+
+    private const PHP_FLOOR = '8.2';
+
+    /** @return array<string, array<string, mixed>> repo-relative path => decoded manifest */
+    private function manifests(): array
+    {
+        $root = dirname(__DIR__, 3);
+        $paths = array_merge([$root . '/composer.json'], glob($root . '/packages/*/composer.json') ?: []);
+
+        $out = [];
+        foreach ($paths as $path) {
+            $decoded = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+            $out[substr($path, strlen($root) + 1)] = $decoded;
+        }
+
+        return $out;
+    }
+
     public function test_the_winner_loads_the_module_facade_after_the_host_hooks(): void
     {
         // THE RELEASE PIN — bump this with every tag. This literal is the
         // only tree-visible tie between the git tag and the loader identity;
         // v0.6.3 shipped registering as 0.6.2 because the tag ritual skipped
         // the loader bump and nothing in CI could see the tag.
-        $this->assertSame('0.6.16', $this->header_version());
+        $this->assertSame('0.9.1', $this->header_version());
 
-        $hooks = strpos($this->source, "'ddd-wordpress/hooks.php'");
-        $modules = strpos($this->source, "'ddd-wordpress/modules.php'");
+        $hooks = strpos($this->source, "'packages/ddd-wp/wordpress/hooks.php'");
+        $modules = strpos($this->source, "'packages/ddd-wp/wordpress/modules.php'");
 
         $this->assertNotFalse($hooks, 'The winner must load the host hook facade.');
         $this->assertNotFalse($modules, 'The winner must load the consumer-module facade.');

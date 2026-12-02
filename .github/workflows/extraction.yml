@@ -1,0 +1,170 @@
+# CI for the package extraction (register section 8 wave 1, report F-8).
+# The legacy phpunit.yml runs only on master, v3-ddd and release/**.
+# The extraction lives on `future` (the extraction/** branches are gone), so
+# this runs on pushes to it and on pull requests into it.
+name: extraction
+
+on:
+  push:
+    branches: [ future ]
+  pull_request:
+    branches: [ future ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extraction-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wp-unit:
+    name: wp-unit (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: [ '8.2', '8.4' ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - name: Install dependencies
+        # --no-scripts: the post-install hook clones datastream over SSH, which
+        # the unit suite does not need.
+        run: composer install --prefer-dist --no-progress --no-interaction --no-scripts
+      - name: Unit suite
+        run: vendor/bin/phpunit
+
+  wp-integration:
+    name: wp-integration (PHP 8.2, MySQL 8.0)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ddd
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pddd"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Check datastream access
+        # The integration host is a private repository. The harness clones it
+        # at the SHA pinned in tests/harness/refs.lock.
+        env:
+          DATASTREAM_READ_TOKEN: ${{ secrets.DATASTREAM_READ_TOKEN }}
+        run: |
+          if [ -z "$DATASTREAM_READ_TOKEN" ]; then
+            echo "::error::secret DATASTREAM_READ_TOKEN (read access to TangibleInc/tangible-datastream) is not configured"
+            exit 1
+          fi
+      - name: Harness wp-integration
+        env:
+          DDD_MYSQL_HOST: 127.0.0.1
+          DDD_MYSQL_PORT: '3306'
+          DDD_MYSQL_USER: root
+          DDD_MYSQL_PASSWORD: ddd
+          DDD_DATASTREAM_SRC: https://x-access-token:${{ secrets.DATASTREAM_READ_TOKEN }}@github.com/TangibleInc/tangible-datastream.git
+        run: tests/harness/run.sh wp-integration
+
+  wp-loader:
+    name: wp-loader (register 7.2 load-order fixtures, MySQL 8.0)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ddd
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pddd"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The fixtures export v0.2.5, v0.6.x and hotfix/0.6.7 (resolved as
+          # origin/hotfix/0.6.7 in a CI clone) from this repository.
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Harness loader
+        env:
+          DDD_MYSQL_HOST: 127.0.0.1
+          DDD_MYSQL_PORT: '3306'
+          DDD_MYSQL_USER: root
+          DDD_MYSQL_PASSWORD: ddd
+        run: tests/harness/run.sh loader
+
+  core-pdo:
+    name: core-pdo (Defaults/Pdo, pdo conformance, two-process example; MySQL 8.0)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ddd
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pddd"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, posix
+          coverage: none
+      - name: Harness core-pdo
+        # Runs on the host PHP (the WordPress runner image has no pdo_mysql).
+        env:
+          DDD_MYSQL_HOST: 127.0.0.1
+          DDD_MYSQL_PORT: '3306'
+          DDD_MYSQL_USER: root
+          DDD_MYSQL_PASSWORD: ddd
+        run: tests/harness/run.sh core-pdo
+
+  static:
+    name: static (phpstan, deptrac, code style, manifests, core clean install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Validate manifests
+        run: |
+          composer validate --strict
+          for manifest in packages/*/composer.json; do
+            composer validate --strict --no-check-lock "$manifest"
+          done
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction --no-scripts
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse -c phpstan.neon --memory-limit=1G --no-progress
+      - name: PHPStan, core without WordPress symbols
+        run: vendor/bin/phpstan analyse -c phpstan-core.neon --memory-limit=1G --no-progress
+      - name: Deptrac layer rules
+        run: vendor/bin/deptrac analyse --no-progress
+      - name: Code style (no drift from .php-cs-fixer.dist.php)
+        run: composer cs
+      - name: ddd-core clean install
+        run: tests/Compat/core-clean-install.sh
+      - name: CR-PK-5 transitional allowances expired
+        run: php tests/Compat/check-allowances.php
+      - name: Release artifact (git archive)
+        run: tests/Compat/release-artifact.sh HEAD

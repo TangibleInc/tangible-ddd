@@ -7,7 +7,7 @@ use TangibleDDD\Infra\IDDDConfig;
 use const TangibleDDD\WordPress\DDD_SCHEMA_VERSION;
 
 if( !function_exists('TangibleDDD\\WordPress\\ddd_schema_at_least') ) {
-  require_once __DIR__ . '/../../ddd-wordpress/migrations.php';
+  require_once __DIR__ . '/../../packages/ddd-wp/wordpress/migrations.php';
 }
 
 /**

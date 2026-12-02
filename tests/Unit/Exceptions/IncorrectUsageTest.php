@@ -69,19 +69,39 @@ class IncorrectUsageTest extends TestCase {
     $this->assertTrue(is_subclass_of($class, \Exception::class), "$class must stay an \\Exception");
   }
 
+  /**
+   * The two throws the rule leaves alone, as file => count.
+   * - The in-memory process store of TangibleDDD\Testing guards a test
+   *   helper's own precondition and never runs in production.
+   * - MessengerHealthPass throws Symfony's container LogicException (a
+   *   different class, imported by name) at compile time, which is Symfony's
+   *   convention for a compiler pass rejecting configuration.
+   */
+  private const LEFT_ALONE = [
+    'packages/ddd-core/src/Testing/InMemoryProcessStore.php' => 1,
+    'packages/ddd-symfony/src/DependencyInjection/Compiler/MessengerHealthPass.php' => 1,
+  ];
+
   public function test_the_framework_never_throws_a_bare_logic_exception(): void {
     $root = dirname(__DIR__, 3);
-    $offenders = [];
+    $found = [];
 
-    foreach( ['ddd-src', 'ddd-wordpress'] as $dir ) {
+    foreach( ['packages/ddd-core/src', 'packages/ddd-wp/src', 'packages/ddd-wp/wordpress', 'packages/ddd-symfony/src'] as $dir ) {
       $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("$root/$dir", \FilesystemIterator::SKIP_DOTS));
       foreach( $files as $file ) {
         if( $file->getExtension() !== 'php' ) continue;
-        foreach( file($file->getPathname()) as $n => $line ) {
-          if( preg_match('/throw new \\\\?LogicException\b/', $line) ) {
-            $offenders[] = substr($file->getPathname(), strlen($root) + 1) . ':' . ($n + 1);
-          }
+        $count = preg_match_all('/throw new \\\\?LogicException\b/', (string) file_get_contents($file->getPathname()));
+        if( $count > 0 ) {
+          $found[substr($file->getPathname(), strlen($root) + 1)] = $count;
         }
+      }
+    }
+
+    $offenders = [];
+    foreach( $found as $path => $count ) {
+      $allowed = self::LEFT_ALONE[$path] ?? 0;
+      if( $count > $allowed ) {
+        $offenders[] = "$path: $count (allowed: $allowed)";
       }
     }
 

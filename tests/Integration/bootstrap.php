@@ -42,6 +42,12 @@ ob_end_clean();
 // "Call to undefined function TangibleDDD\WordPress\dbDelta()".
 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
+// ddd-wp init. vendor/autoload.php above initialized the framework before
+// WordPress existed, so packages/ddd-wp/wordpress/hooks.php skipped its
+// HostDefaults wiring (no add_action yet). Run it now that WordPress is up,
+// exactly as the winner's initializer does inside a real request.
+\TangibleDDD\WordPress\Adapter\HostDefaultsWiring::register();
+
 // ── Boot the datastream DI container (from .reference) ──────────────────────
 // This wires the command bus, middlewares, repositories, and all domain
 // infrastructure that the integration tests drive.
@@ -76,6 +82,34 @@ require_once $_datastream_ref . '/includes/di/index.php';
 );
 
 unset($_datastream_ref);
+
+// ── Action Scheduler ─────────────────────────────────────────────────────────
+// The real AS from the distribution's vendor/, initialized through its own
+// "loaded after plugins_loaded" branch (as the conformance host does). The
+// schema v10 tests (tests/Integration/V8) need the real store: wakeup intents
+// are projected to AS actions, redeliveries are AS actions, and the v10
+// migration backfills intents from pending actions.
+if (!function_exists('as_schedule_single_action')) {
+    require_once dirname(__DIR__, 2) . '/vendor/woocommerce/action-scheduler/action-scheduler.php';
+}
+if (!class_exists('ActionScheduler', false) || !ActionScheduler::is_initialized()) {
+    throw new RuntimeException('tangible-ddd integration bootstrap: Action Scheduler did not initialize.');
+}
+
+// ── Delivery budget of the conformance consumer ──────────────────────────────
+// A wp listener gets one attempt unless its consumer opts in (wave 5,
+// WpLedgeredDelivery::budget()). The shared ddd-conformance scenarios assert
+// the core budget on every host, so their consumer (`ddd_conformance`, the
+// conformance-wp run, which boots through this file) opts in to it, as a
+// consumer that wants retries does.
+add_filter(
+    \TangibleDDD\WordPress\Adapter\WpLedgeredDelivery::ATTEMPTS_FILTER,
+    static fn (int $attempts, string $subscriber, string $prefix): int => $prefix === 'ddd_conformance'
+        ? \TangibleDDD\Runtime\Delivery\IntegrationDelivery::DEFAULT_BUDGET
+        : $attempts,
+    10,
+    3
+);
 
 // ── Autoload integration test base classes ───────────────────────────────────
 // The vendor autoload maps TangibleDDD\Tests\ → the parent plugin's tests/ dir.

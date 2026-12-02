@@ -316,12 +316,10 @@ class IntentsMiddlewareTest extends TestCase {
       return 'ok';
     });
 
-    try {
-      $this->bus->handle(new FakeOuterCommand());
-      $this->fail('the audit failure surfaces as it does today');
-    } catch (\RuntimeException $e) {
-      $this->assertSame('audit write failed', $e->getMessage());
-    }
+    // On 0.9 a failing audit sink never changes the command's outcome
+    // (CorrelationMiddleware logs and signals it), so the result comes back.
+    // On 0.6 the write's exception surfaced; either way the state is forgotten.
+    $this->assertSame('ok', $this->bus->handle(new FakeOuterCommand()));
 
     $this->assertNotNull($act_id);
     $this->assertSame([], IntentWindows::record($act_id));

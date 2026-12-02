@@ -1,0 +1,40 @@
+# WordPress-free check of portable core (register 1.2; complements deptrac.yaml).
+#
+#   vendor/bin/phpstan analyse -c phpstan-core.neon --memory-limit=1G
+#
+# deptrac cannot see an unqualified function call inside a namespace
+# (add_action() in namespace TangibleDDD\Foo is unresolvable without
+# reflection, so deptrac drops it). PHPStan resolves it. This config analyses
+# packages/ddd-core/src with NO WordPress, WP-CLI or Action Scheduler symbols
+# available, so any WordPress function, class or constant core uses is
+# reported as not found. The vendor tree still provides tactician, the PSR
+# interfaces and symfony/dependency-injection (for the X4 bridge).
+
+parameters:
+  level: 0
+  phpVersion: 80200
+
+  paths:
+    - packages/ddd-core/src
+
+  # The old Infra\Shared typed-list names are aliases of the Domain\Shared
+  # classes (0.6.7). Their files hold an `if (false)` declaration for IDEs
+  # that is never executed, and its shape (a final class without the abstract
+  # methods) is not valid PHP to analyse.
+  excludePaths:
+    analyse:
+      - packages/ddd-core/src/Infra/Shared/TypedList.php
+      - packages/ddd-core/src/Infra/Shared/IntList.php
+      - packages/ddd-core/src/Infra/Shared/StringList.php
+
+  # No scanDirectories: the wave-2 allowance to see packages/ddd-wp/src
+  # (CR-PK-5) expired with the round-2 splits; tests/Compat/check-allowances.php
+  # fails if it returns.
+
+  # Level-0 findings unrelated to symbol discovery are phpstan.neon's job
+  # (and baselined there); this config only judges what core can see.
+  ignoreErrors:
+    - identifier: new.static
+    - identifier: property.uninitializedReadonly
+
+  reportUnmatchedIgnoredErrors: false

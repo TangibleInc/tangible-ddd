@@ -34,7 +34,7 @@ class IntentsMiddlewareWiringTest extends TestCase {
 
   /** @return array<string, array{ContainerBuilder}> */
   public static function containers(): array {
-    $root = dirname(__DIR__, 3) . '/ddd-wordpress';
+    $root = dirname(__DIR__, 3) . '/packages/ddd-wp/wordpress';
 
     $template = self::load($root . '/di');
     $template->register(IDDDConfig::class, FakeDDDConfig::class)->setPublic(true);

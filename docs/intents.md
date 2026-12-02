@@ -1,6 +1,6 @@
 # Captured intents
 
-> **Status: CURRENT FOR 0.6.15.** How an act contains one of our own entry
+> **Status: CURRENT** (since 0.6.13; filters since 0.6.14). How an act contains one of our own entry
 > points being re-entered through foreign code, without breaking DDD-M1. The
 > decision and its rejected alternatives are in
 > [ADR 0019](adr/0019-captured-intents.md).
@@ -55,8 +55,8 @@ $captured->of(SomeCommand::class)->fulfil();   // this act does SomeCommand's wo
 - The origin is the `file:line` of the sender's `->send()` call, found from
   the innermost `League\Tactician\CommandBus::handle` frame; failing that, the
   `handle()` call itself (the command was handed to the bus directly); with no
-  `handle()` frame, the first frame outside `ddd-src/` and
-  `vendor/league/tactician`; and `unknown` only after that. The path is
+  `handle()` frame, the first frame outside the framework's own source
+  (`packages/ddd-core/src/`) and `vendor/league/tactician`; and `unknown` only after that. The path is
   relative to `ABSPATH` when the file lies under it.
 - Only an `ICommand` is captured. Any other message sent on the bus inside a
   window still throws `CommandDispatchedInsideCommand`.

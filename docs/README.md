@@ -3,7 +3,7 @@
 This index separates current operating contracts from the design records that
 produced them.
 
-- **CURRENT** describes supported behavior in the 0.6.x source tree.
+- **CURRENT** describes supported behavior in this source tree: 0.9.1 (developed as 0.7.0; the package split and waves 1-5 of the extraction; see the [CHANGELOG](../CHANGELOG.md)). Documents written for 0.6.x are marked where they differ, and the 0.9 guides below supersede them for the runtime they cover.
 - **HISTORICAL** preserves an audit, migration handoff, build plan, or earlier
   specification. It may contain removed API names and must not be used as a
   copy-and-paste guide.
@@ -26,7 +26,12 @@ Three places explain *why*, and each kind of reason has one home:
 
 | Document | Purpose |
 | --- | --- |
-| [Package README](../README.md) | Requirements, runtime model, capabilities, storage, and quick start |
+| [Package README](../README.md) | Requirements, runtime model, capabilities, storage, and quick start; "Using tangible-ddd 0.9" on WordPress |
+| [CHANGELOG](../CHANGELOG.md) | The 0.9.1 entry: the package split, fixes, behaviour changes, new APIs and the migration steps |
+| [Using 0.9 on Symfony](../examples/symfony/README.md) | Installing and configuring `TangibleDddBundle` (ddd-symfony) on Postgres 16 |
+| [Using 0.9 on plain PHP](../examples/plain-php-durable/README.md) | The PDO default over a connection the host owns (MySQL 8) |
+| [Rollback runbook](runbooks/rollback.md) | Rolling a WordPress site back from 0.9 to 0.6.x |
+| [Extraction contract register](extraction/contract-register.md) | The ports, scenarios and waves of the 0.9 extraction, with the wave notes it points to |
 | [This documentation map](README.md) | Status vocabulary and navigation |
 | [Glossary](../GLOSSARY.md) | The framework's ubiquitous language: one canonical term per concept, with the names to avoid |
 | [Decision records](adr/) | One-paragraph ADRs: what was decided, why, and which alternatives are closed. Rulings recorded here are not relitigated |
@@ -46,7 +51,7 @@ Three places explain *why*, and each kind of reason has one home:
 | Document | Status |
 | --- | --- |
 | [TraceContext and correlation spec](0.3-trace-context.md) | Implemented beginning in 0.3 and subsequently evolved; appendices include shelved ideas |
-| [Dashboard v1 build outline](dashboard/BUILD-OUTLINE.md) | Build plan for the dashboard now under `ddd-wordpress/Admin/Dashboard` |
+| [Dashboard v1 build outline](dashboard/BUILD-OUTLINE.md) | Build plan for the dashboard now under `packages/ddd-wp/wordpress/Admin/Dashboard` |
 | [DDD Drill inspector plan](ddd-drill-inspector-dashboard-plan.md) | Early dashboard direction |
 | [Framework issues from consumer review](framework-issues-from-consumer-review.md) | Audit that drove later releases |
 | [Integration event evolution](integration-event-evolution.md) | 0.1-to-0.2 architecture handoff |

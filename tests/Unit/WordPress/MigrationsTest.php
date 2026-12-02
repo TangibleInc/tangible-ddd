@@ -14,7 +14,7 @@ use const TangibleDDD\WordPress\DDD_SCHEMA_VERSION;
 // migrations.php is a procedural ddd-wordpress file; load it directly for the
 // pure-logic test (no WP/DB needed for ddd_pending_migrations).
 if (!function_exists('TangibleDDD\\WordPress\\ddd_pending_migrations')) {
-  require_once __DIR__ . '/../../../ddd-wordpress/migrations.php';
+  require_once __DIR__ . '/../../../packages/ddd-wp/wordpress/migrations.php';
 }
 
 /**
@@ -45,11 +45,13 @@ class MigrationsTest extends TestCase {
     $this->assertSame([], ddd_pending_migrations(3, 2));
   }
 
-  public function test_current_schema_version_is_9(): void {
+  public function test_current_schema_version_is_11(): void {
     // Regression guard for the v3-fast-path bug lineage: bumping the schema
-    // (v9 = autoloaded version and pause options) must move this constant, or
-    // consumers' fast-paths treat themselves as current and skip the step.
-    $this->assertSame(9, DDD_SCHEMA_VERSION);
+    // (v8 = 0.6.13's command_audit.intents, v9 = 0.6.16's, v10 = the wave-3 durable
+    // contracts, v11 = the wave-5 parked-fact column) must move this
+    // constant, or consumers' fast-paths treat themselves as current and
+    // never create the tables.
+    $this->assertSame(11, DDD_SCHEMA_VERSION);
   }
 
   public function test_v9_migration_autoloads_the_pause_option(): void {
@@ -62,10 +64,69 @@ class MigrationsTest extends TestCase {
     $this->assertSame(['test_outbox_pauses' => true], $GLOBALS['_test_option_autoload']);
   }
 
-  public function test_v8_migration_adds_the_intents_column(): void {
+  public function test_a_0_6_6_consumer_runs_8_to_11_in_order_and_each_has_an_entry(): void {
     $migrations = ddd_explicit_migrations();
-    $this->assertArrayHasKey(8, $migrations);
+    $pending = ddd_pending_migrations(7, DDD_SCHEMA_VERSION);
+    $this->assertSame([8, 9, 10, 11], $pending);
+    foreach ($pending as $version) {
+      $this->assertArrayHasKey($version, $migrations, "v$version must have an explicit entry: consumers at v7 skip dbDelta on the fast path.");
+    }
+  }
 
+  public function test_a_0_6_13_consumer_runs_9_10_and_11(): void {
+    // 0.6.13 stores schema 8 (command_audit.intents).
+    $this->assertSame([9, 10, 11], ddd_pending_migrations(8, DDD_SCHEMA_VERSION));
+  }
+
+  public function test_a_0_6_16_consumer_runs_10_and_11_only(): void {
+    // 0.6.16 stores schema 9 (autoloaded options). Durable contracts must
+    // sit above 9, or a 0.6.16 site would skip their tables and backfills.
+    $this->assertSame([10, 11], ddd_pending_migrations(9, DDD_SCHEMA_VERSION));
+  }
+
+  public function test_v8_migration_adds_intents_after_environment_on_command_audit(): void {
+    $spy = $this->spyWpdb(column_exists: false);
+
+    ddd_explicit_migrations()[8](new FakeDDDConfig());
+
+    $this->assertCount(1, $spy->queries);
+    $this->assertStringContainsString('wp_test_command_audit', $spy->queries[0]);
+    $this->assertStringContainsString('ADD COLUMN `intents` JSON NULL', $spy->queries[0]);
+    $this->assertStringContainsString('AFTER `environment`', $spy->queries[0]);
+  }
+
+  public function test_v8_migration_is_a_no_op_when_intents_exists(): void {
+    // A 0.6.13 site, or a fresh install whose dbDelta already made the column.
+    $spy = $this->spyWpdb(column_exists: true);
+
+    ddd_explicit_migrations()[8](new FakeDDDConfig());
+
+    $this->assertSame([], $spy->queries);
+  }
+
+  public function test_v10_migration_runs_the_durable_contracts(): void {
+    $migrations = ddd_explicit_migrations();
+    $this->assertArrayHasKey(10, $migrations, 'consumers already at v9 skip dbDelta on the fast path — the explicit entry creates the v10 tables, columns and backfills for them.');
+    $this->assertTrue(function_exists('TangibleDDD\\WordPress\\ddd_migrate_v10'));
+  }
+
+  public function test_v11_migration_adds_the_fact_column_after_args_on_ddd_wakeups(): void {
+    $spy = $this->spyWpdb(column_exists: false);
+
+    ddd_explicit_migrations()[11](new FakeDDDConfig());
+
+    $this->assertCount(1, $spy->queries);
+    $this->assertStringContainsString('wp_test_ddd_wakeups', $spy->queries[0]);
+    $this->assertStringContainsString('ADD COLUMN `fact` LONGTEXT NULL', $spy->queries[0]);
+    $this->assertStringContainsString('AFTER `args`', $spy->queries[0]);
+  }
+
+  // R5 for v10 (every added column nullable or defaulted) is checked on the
+  // migrated MySQL schema itself: tests/Integration/V8/SchemaV8MigrationTest
+  // test_every_column_v10_adds_to_a_0_6_table_is_nullable_or_defaulted.
+
+  /** A wpdb that answers the information_schema probe and records every query. */
+  private function spyWpdb(bool $column_exists): \wpdb {
     $spy = new class extends \wpdb {
       public array $queries = [];
       public int $exists = 0;
@@ -77,18 +138,9 @@ class MigrationsTest extends TestCase {
         return true;
       }
     };
+    $spy->exists = $column_exists ? 1 : 0;
     $GLOBALS['wpdb'] = $spy;
-
-    $migrations[8](new FakeDDDConfig());
-    $this->assertCount(1, $spy->queries);
-    $this->assertStringContainsString('wp_test_command_audit', $spy->queries[0]);
-    $this->assertStringContainsString('ADD COLUMN `intents` JSON NULL', $spy->queries[0]);
-    $this->assertStringContainsString('AFTER `environment`', $spy->queries[0]);
-
-    $spy->queries = [];
-    $spy->exists = 1;
-    $migrations[8](new FakeDDDConfig());
-    $this->assertSame([], $spy->queries, 'nothing when the column is present');
+    return $spy;
   }
 
   public function test_v6_migration_installs_the_touches_table(): void {

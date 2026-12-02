@@ -2,7 +2,7 @@
 
 > **Status: HISTORICAL DIRECTION.** This early dashboard proposal was
 > superseded operationally by the dashboard under
-> `ddd-wordpress/Admin/Dashboard`. It remains useful as design provenance, not
+> `packages/ddd-wp/wordpress/Admin/Dashboard`. It remains useful as design provenance, not
 > as a current API or build checklist.
 
 Date: 2026-06-24

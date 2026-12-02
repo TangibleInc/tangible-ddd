@@ -3,11 +3,11 @@
  * Plugin Name: Tangible DDD
  * Plugin URI: https://tangible.one
  * Description: Domain-Driven Design framework for WordPress plugins
- * Version: 0.6.16
+ * Version: 0.9.1
  * Author: Tangible
  * Author URI: https://tangible.one
  * License: MIT
- * Requires PHP: 8.1
+ * Requires PHP: 8.2
  *
  * Version-negotiation loader — mirrors Action Scheduler's multi-copy coexistence
  * pattern so that multiple WordPress plugins can each bundle a copy of tangible-ddd
@@ -15,15 +15,18 @@
  *
  * HOW IT WORKS
  * ─────────────
- * Every bundled copy of tangible-ddd has this file as its composer "files"
- * entry-point.  When vendor/autoload.php is required by any consumer, this file
- * runs and:
+ * Every bundled copy of tangible-ddd reaches this file through its composer
+ * "files" entry-point (0.9.1 on: the version-unique loader/tangible-ddd-<slug>.php,
+ * which Composer's cross-vendor dedup cannot suppress; 0.2-0.6: this file
+ * directly). When vendor/autoload.php is required by any consumer, it runs and:
  *
  *   Priority 0  — registers THIS copy's version + path into Tangible_DDD_Versions.
  *   Priority 1  — Tangible_DDD_Versions::instance()->initialize_latest() picks the
  *                 highest registered version and runs its initializer exactly once.
- *                 The initializer prepends an spl_autoload for TangibleDDD\ classes
- *                 and require_once's all procedural ddd-wordpress/*.php files.
+ *                 The initializer prepends the winner autoloader for TangibleDDD\
+ *                 classes (loader/winner-autoloader.php), runs the load
+ *                 diagnostics (loader/load-diagnostics.php) and require_once's
+ *                 all procedural packages/ddd-wp/wordpress/*.php files.
  *   Priority 10 — host consumers boot against the initialised framework.
  *   Priority 30 — sidecars attach modules after their host is registered.
  *
@@ -38,7 +41,7 @@ declare(strict_types=1);
 // Guarded: the first copy to load wins the constant (oldest-loads-first is fine;
 // the registry, not the constant, determines the winner).
 if (!defined('TANGIBLE_DDD_VERSION')) {
-    define('TANGIBLE_DDD_VERSION', '0.6.16');
+    define('TANGIBLE_DDD_VERSION', '0.9.1');
 }
 
 // ─── Tangible_DDD_Versions registry (defined once, first copy wins the class) ─
@@ -223,108 +226,107 @@ if (!class_exists('Tangible_DDD_Versions', false)) {
 } // if (!class_exists('Tangible_DDD_Versions'))
 
 // ─── Version-named register function (guarded — safe in N copies) ────────────
-// Slug: 0.6.16 → 0_6_16  (dots and hyphens → underscores)
-if (!function_exists('tangible_ddd_register_0_6_16')) {
+// Slug: 0.9.1 → 0_9_1  (dots and hyphens → underscores)
+if (!function_exists('tangible_ddd_register_0_9_1')) {
 
     /**
-     * Register this copy (0.6.16) into Tangible_DDD_Versions.
+     * Register this copy (0.9.1) into Tangible_DDD_Versions.
      * Hooked at plugins_loaded priority 0 so all copies register before pri-1 wins.
      */
-    function tangible_ddd_register_0_6_16(): void
+    function tangible_ddd_register_0_9_1(): void
     {
         // Pass a closure so the callable type check passes even when this register
-        // function is invoked before tangible_ddd_initialize_0_6_16() is defined
+        // function is invoked before tangible_ddd_initialize_0_9_1() is defined
         // (which can happen in unit-test context where add_action is absent and we
         // self-register immediately at file-include time).
         Tangible_DDD_Versions::instance()->register(
-            '0.6.16',
+            '0.9.1',
             __DIR__,
             static function (string $path): void {
-                tangible_ddd_initialize_0_6_16($path);
+                tangible_ddd_initialize_0_9_1($path);
             }
         );
     }
 
     if (function_exists('add_action')) {
-        add_action('plugins_loaded', 'tangible_ddd_register_0_6_16', 0, 0);
+        add_action('plugins_loaded', 'tangible_ddd_register_0_9_1', 0, 0);
     } else {
         // Outside WP (unit tests / direct require with no hook system):
         // self-register immediately.  initialize_latest() is NOT called here
         // so that N copies included during tests can each register first;
         // test code can call Tangible_DDD_Versions::instance()->initialize_latest()
         // explicitly, or the bootstrap triggers it below.
-        tangible_ddd_register_0_6_16();
+        tangible_ddd_register_0_9_1();
     }
 }
 
 // ─── Version-named initializer (guarded — the winner calls this) ──────────────
-if (!function_exists('tangible_ddd_initialize_0_6_16')) {
+if (!function_exists('tangible_ddd_initialize_0_9_1')) {
 
     /**
      * Boot this copy of tangible-ddd as the site winner.
      *
-     * (a) Prepend an spl_autoloader so THIS copy's classes take precedence over
-     *     any psr-4 maps a consumer's composer installed for TangibleDDD\.
-     * (b) require_once every procedural ddd-wordpress/*.php file exactly once.
+     * (a) Prepend the winner autoloader (loader/winner-autoloader.php) so THIS
+     *     copy's packages/ddd-core and packages/ddd-wp classes take precedence
+     *     over any psr-4 maps a consumer's composer installed for TangibleDDD\,
+     *     with the compat/ alias map and logged fall-through diagnostics.
+     * (b) Probe for a mixed load and for pre-window (0.2.x-0.5.x) copies
+     *     (loader/load-diagnostics.php; rulings X1). Logged, never thrown.
+     * (c) require_once every procedural packages/ddd-wp/wordpress/*.php file
+     *     exactly once.
      *
      * @param string $path Absolute path to the winning ddd plugin root.
      */
-    function tangible_ddd_initialize_0_6_16(string $path): void
+    function tangible_ddd_initialize_0_9_1(string $path): void
     {
+        // The registry records the winner before it calls this initializer.
+        $version = Tangible_DDD_Versions::instance()->winner()['version'] ?? 'unknown';
+
         // (a) Prepend autoloader — winner's classes beat consumer psr-4 maps.
-        spl_autoload_register(
-            static function (string $class) use ($path): void {
-                // TangibleDDD\WordPress\ → ddd-wordpress/
-                if (str_starts_with($class, 'TangibleDDD\\WordPress\\')) {
-                    $relative = substr($class, strlen('TangibleDDD\\WordPress\\'));
-                    $file     = $path . '/ddd-wordpress/' . str_replace('\\', '/', $relative) . '.php';
-                    if (file_exists($file)) {
-                        require_once $file;
-                    }
-                    return;
-                }
-                // TangibleDDD\ → ddd-src/
-                if (str_starts_with($class, 'TangibleDDD\\')) {
-                    $relative = substr($class, strlen('TangibleDDD\\'));
-                    $file     = $path . '/ddd-src/' . str_replace('\\', '/', $relative) . '.php';
-                    if (file_exists($file)) {
-                        require_once $file;
-                    }
-                }
-            },
-            true,   // throw on error
-            true    // prepend → winner beats any later psr-4
+        require_once $path . '/loader/load-diagnostics.php';
+        require_once $path . '/loader/winner-autoloader.php';
+        (new Tangible_DDD_Winner_Autoloader(
+            $path,
+            $version,
+            Tangible_DDD_Winner_Autoloader::aliases_from($path . '/compat/aliases.php')
+        ))->register();
+
+        // (b) Boot-time probes, before this copy loads anything of its own.
+        Tangible_DDD_Load_Diagnostics::at_winner_boot(
+            $version,
+            $path,
+            Tangible_DDD_Versions::instance()->all_registered()
         );
 
-        // (b) Procedural files — only files that define functions (not classes).
-        //     Class files under ddd-wordpress/ (di/HandlerClassNameInflector.php,
-        //     cli/class-ddd-command.php) are resolved on demand by the spl_autoload
-        //     registered above; require_once'ing them here would trigger class
-        //     loading before their interface dependencies are autoloaded.
+        // (c) Procedural files — only files that define functions (not classes).
+        //     Class files under wordpress/ (self/HandlerClassNameInflector.php,
+        //     cli/class-ddd-command.php) are resolved on demand by the winner
+        //     autoloader registered above; require_once'ing them here would trigger
+        //     class loading before their interface dependencies are autoloaded.
         //     cli/register.php executes \WP_CLI::add_command() (not just a function
         //     definition) and guards itself with WP_CLI, so also left to autoload.
         //     Order: db.php first (no deps); others depend on db helpers.
         $procedural = [
-            'ddd-src/Domain/Shared/assert.php',
-            'ddd-wordpress/db.php',
-            'ddd-wordpress/tables.php',
-            'ddd-wordpress/migrations.php',
-            'ddd-wordpress/hooks.php',
-            'ddd-wordpress/modules.php',
-            'ddd-wordpress/audit.php',
-            'ddd-wordpress/touches.php',
-            'ddd-wordpress/locking.php',
-            'ddd-wordpress/secret.php',
-            'ddd-wordpress/integration-events.php',
-            'ddd-wordpress/infrastructure-events.php',
-            'ddd-wordpress/dashboard.php',
-            'ddd-wordpress/settle.php',
+            'packages/ddd-core/src/Domain/Shared/assert.php',
+            'packages/ddd-wp/wordpress/db.php',
+            'packages/ddd-wp/wordpress/tables.php',
+            'packages/ddd-wp/wordpress/migrations.php',
+            'packages/ddd-wp/wordpress/hooks.php',
+            'packages/ddd-wp/wordpress/modules.php',
+            'packages/ddd-wp/wordpress/audit.php',
+            'packages/ddd-wp/wordpress/touches.php',
+            'packages/ddd-wp/wordpress/locking.php',
+            'packages/ddd-wp/wordpress/secret.php',
+            'packages/ddd-wp/wordpress/integration-events.php',
+            'packages/ddd-wp/wordpress/infrastructure-events.php',
+            'packages/ddd-wp/wordpress/dashboard.php',
+            'packages/ddd-wp/wordpress/settle.php',
             // Executes WP_CLI::add_command (self-guarded on WP_CLI). Must be
             // required explicitly — procedural side-effect files are invisible
             // to the class autoloader, so "left to autoload" meant "never
             // loaded" and `wp ddd` only existed where the plugin file itself
             // was the active loader.
-            'ddd-wordpress/cli/register.php',
+            'packages/ddd-wp/wordpress/cli/register.php',
         ];
 
         foreach ($procedural as $rel) {
@@ -376,6 +378,9 @@ if (!function_exists('tangible_ddd_self_consume')) {
         }
 
         try {
+            // The legacy path on purpose: every 0.2-0.6 copy's self-consume
+            // requires it from whichever copy won, so the root ships it as a
+            // forwarding shim (register 1.1, B5) and this copy uses it too.
             require_once $winner['path'] . '/ddd-wordpress/self/index.php';
 
             // Install/heal the framework's own six tables on admin_init
@@ -398,7 +403,7 @@ if (!function_exists('tangible_ddd_self_consume')) {
 // ─── Immediate init for non-WP contexts (unit tests, CLI scripts) ─────────────
 // When add_action does not exist there is no hook system to fire registration +
 // initialization on.  The register call above already ran; now initialize so that
-// procedural ddd-wordpress/*.php files are loaded before test code runs.
+// procedural packages/ddd-wp/wordpress/*.php files are loaded before test code runs.
 // This mirrors how unit-test bootstraps load Action Scheduler directly.
 if (!function_exists('add_action') && !Tangible_DDD_Versions::instance()->is_initialized()) {
     Tangible_DDD_Versions::instance()->initialize_latest();
@@ -412,6 +417,6 @@ if (
     && function_exists('doing_action') && !doing_action('plugins_loaded')
     && !Tangible_DDD_Versions::instance()->is_initialized()
 ) {
-    tangible_ddd_register_0_6_16();
+    tangible_ddd_register_0_9_1();
     Tangible_DDD_Versions::instance()->initialize_latest();
 }
