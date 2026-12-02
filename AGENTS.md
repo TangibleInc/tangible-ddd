@@ -25,10 +25,14 @@ The code written for 0.7 is different: `composer cs` checks it with
 php-cs-fixer and the gate fails on drift. The directories it covers are listed
 in `.php-cs-fixer.dist.php` (the `Runtime` and `Defaults/Pdo` parts of
 ddd-core, the WordPress `Adapter` directory, ddd-symfony, ddd-conformance and
-their tests). In those directories write what `composer cs:fix` produces. It
-differs from the style below in one visible way: the formatter allows no
-space inside any parentheses, so that code writes control structures as
-`if ($x)`, not `if( $x )`.
+their tests). In those directories write what `composer cs:fix` produces.
+
+The style below is the rule for the whole repository (decided 2026-12-02).
+The formatter does not follow it yet in one place: it allows no space inside
+any parentheses, so the 0.7 code still writes control structures as
+`if ($x)`, not `if( $x )`. Until the formatter is changed, keep `if ($x)` in
+the directories it covers, or the gate fails. The change is recorded as CS-1
+in [docs/extraction/post-wave5-backlog.md](docs/extraction/post-wave5-backlog.md).
 
 ```php
 final class Example implements IExample {

@@ -16,6 +16,12 @@ Library items raised after the wave-5 gate (`3f22973`). Each is a gap a consumer
 | PK-Q1 | gap | the ddd-symfony `process` operator layer does not list quarantined processes (`failed` with a `quarantine_reason`); the plain-PHP host does. On Symfony they show only through an exhausted wakeup intent | the wakeup-layer item plus a runbook read of `ddd_processes.quarantine_reason` |
 | PK-W1 | soft | no library repair command for failed workflow items or failed workflows; a failed item's "1 of budget 3" attempts reads as retries left when none will run | each workflow slice ships its own re-run console command |
 
+## Decided, not done yet
+
+| Id | Decision | What it takes |
+|---|---|---|
+| CS-1 | Control structures are written `if( $x )` everywhere: no space after the keyword, one space inside the parentheses, for `if`, `elseif`, `foreach`, `for`, `while`, `switch`, `catch` and `match`. Calls and declarations keep no inner space: `foo($a)`. This is the style in `AGENTS.md` (from #62); Titus confirmed on 2026-12-02 that it wins over the formatter. | `.php-cs-fixer.dist.php` enforces `spaces_inside_parentheses: none`, which cannot tell a control structure from a call, and php-cs-fixer has no built-in rule for `if( $x )`. Add a custom fixer for the eight keywords, keep the existing rule for calls, and run `composer cs:fix`: about 2,070 control structures in 402 files under the formatter's directories, whitespace only. Do it as one PR that changes nothing else, with the full gate, when no other branch is open against `future` (it conflicts with all of them). Then drop the "does not follow it yet" paragraph from `AGENTS.md`. The code that came from 0.6 (about 1,200 more `if ($x)`) is not swept: it converts as files are changed, as `AGENTS.md` says. |
+
 ## For Titus to decide (from TXP billing-ledger, `ApplySubscriptionChange`)
 
 Both make process step lists read as the business story (see the "Step names" section of the `LongProcess` docblock). Neither is covered today; neither is approved.
