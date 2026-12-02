@@ -105,7 +105,7 @@ final class OutboxConfig {
       'outbox_processor_interval' => 30,
       'outbox_lock_timeout' => 300,
       'outbox_max_as_payload_bytes' => 50000,
-      'outbox_route_large_payloads_external' => false,
+      'outbox_route_large_payloads_external' => 0, // Intentionally set to zero so the default will get stored.
       default => null,
     };
   }
