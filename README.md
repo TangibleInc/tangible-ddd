@@ -2,7 +2,7 @@
 
 Tangible DDD is a Domain-Driven Design runtime. It gives each consumer a command/query boundary, transactional event publication, durable asynchronous delivery, causal tracing and long-running orchestration, without making consumers share one database identity.
 
-From 0.7 it ships as four packages in this repository:
+From 0.9 it ships as four packages in this repository:
 
 | Package | For |
 |---|---|
@@ -11,14 +11,14 @@ From 0.7 it ships as four packages in this repository:
 | `tangible/ddd-symfony` | Symfony 7.4 on Postgres 16. Guide: [examples/symfony/README.md](examples/symfony/README.md) |
 | `tangible/ddd-conformance` | The shared scenario suite (development only) |
 
-0.7.0 is prepared and not released. See [CHANGELOG.md](CHANGELOG.md) for what changed since 0.6.x and how to migrate. Rolling a site back to 0.6.x is covered by [docs/runbooks/rollback.md](docs/runbooks/rollback.md).
+0.9.1 is prepared and not released. See [CHANGELOG.md](CHANGELOG.md) for what changed since 0.6.x and how to migrate. Rolling a site back to 0.6.x is covered by [docs/runbooks/rollback.md](docs/runbooks/rollback.md).
 
 For unpublished Symfony packages, follow the [consumer installation guide](examples/symfony/README.md#1-install):
 Composer path repositories need a checkout, so the application's install/update
 hooks must fetch and verify a pinned revision before package resolution. Requiring
 the GitHub monorepo root installs the WordPress bundle, not `ddd-symfony`.
 
-## Using tangible-ddd 0.7 on WordPress
+## Using tangible-ddd 0.9 on WordPress
 
 ### Requirements
 
@@ -30,11 +30,11 @@ the GitHub monorepo root installs the WordPress bundle, not `ddd-symfony`.
 ### Install and wire
 
 ```bash
-composer require tangible/ddd:^0.7
+composer require tangible/ddd:^0.9
 wp ddd init --prefix=acme_orders --namespace='Acme\Orders'
 ```
 
-Keep requiring `tangible/ddd`, never `tangible/ddd-core` or `tangible/ddd-wp`: on WordPress, core always comes from the winning copy. Run `wp ddd init` from the plugin directory. It creates the DI and table scaffolding and prints the bootstrap snippet to add to your plugin file. The wiring contract (lifecycle, `boot()`, container, middleware order, tables) is unchanged from 0.6, and [docs/wiring-a-consumer.md](docs/wiring-a-consumer.md) describes it. A 0.6 consumer runs on 0.7 without code changes.
+Keep requiring `tangible/ddd`, never `tangible/ddd-core` or `tangible/ddd-wp`: on WordPress, core always comes from the winning copy. Run `wp ddd init` from the plugin directory. It creates the DI and table scaffolding and prints the bootstrap snippet to add to your plugin file. The wiring contract (lifecycle, `boot()`, container, middleware order, tables) is unchanged from 0.6, and [docs/wiring-a-consumer.md](docs/wiring-a-consumer.md) describes it. A 0.6 consumer runs on 0.9 without code changes.
 
 ### Commands
 
@@ -51,7 +51,7 @@ final class PlaceOrderCommand implements ICommand, ITransactionalCommand {
 
 namespace Acme\Orders\Application\CommandHandlers;
 
-final class PlaceOrderHandler implements IReturningCommandHandler {   // 0.7: handle() may return a receipt
+final class PlaceOrderHandler implements IReturningCommandHandler {   // 0.9: handle() may return a receipt
   public function __construct(private readonly OrderRepository $orders) {}
 
   public function handle(ICommand $command): mixed {
@@ -66,7 +66,7 @@ $receipt = (new PlaceOrderCommand(7, 4200))->send();
 
 `ICommandHandler::handle(): void` stays valid. A receipt is computed before the in-transaction reactions run, so it cannot carry what a reaction creates. Read that back with a query. A command or a synchronous domain-event handler never dispatches another command.
 
-Also new in 0.7, on every host:
+Also new in 0.9, on every host:
 
 - `AggregateRoot` and `AggregateRootRepository` (its final `save()` persists, then collects the recorded events) for aggregates whose identity is not an `int`;
 - `NotPermittedException`, the 403 family;
@@ -109,7 +109,7 @@ final class ReserveStockOnOrderPlaced extends IntegrationListener {
 }
 ```
 
-What 0.7 adds, once the consumer is at schema v10:
+What 0.9 adds, once the consumer is at schema v10:
 
 - **Isolation.** Each DDD-registered callback runs behind a per-subscriber delivery ledger. If one listener throws, the error is logged and recorded, and the rest of the hook's callbacks still run. Raw `add_action` callbacks are outside this guarantee.
 - **Retries are opt-in.** By default a failing listener gets one attempt, as in 0.6. The ledger then marks it exhausted, and `wp ddd ops` lists it. A listener that declares `#[Retries(n)]` (`TangibleDDD\WordPress\Retries`) gets n + 1 attempts through `{prefix}_ddd_redeliver`, with backoff 30 s × 2ⁿ capped at 3600 s. The option `{prefix}_ddd_delivery_attempts` sets the number for a whole consumer, and the filter `tangible_ddd_delivery_attempts` has the last word. Process ignition and resume always keep 5 attempts. This lands in wave 5: see the [CHANGELOG](CHANGELOG.md). Opt in only when the command can run again for the same fact.
@@ -154,7 +154,7 @@ final class FulfilOrderProcess extends LongProcess {
 }
 ```
 
-What 0.7 guarantees on WordPress:
+What 0.9 guarantees on WordPress:
 
 - A process step never runs without the process lock. A contended wake is re-queued.
 - `#[StartsOn]` ignition happens once per (process class, fact), including after a dead-letter replay.
@@ -212,7 +212,7 @@ Each row lists attempts against budget, the last error and the repairs that appl
 
 ## Consumer ownership
 
-Every plugin may bundle its own Composer copy. Each copy registers at `plugins_loaded:0`, and at priority `1` the loader initializes only the newest registered version. From 0.7 the loader entry is version-unique, so Composer's dedup cannot hide a newer copy. The winner then serves every `TangibleDDD\` class itself and reports a mixed load instead of hiding it. `Tangible_DDD_Versions::instance()->winner()` names the winning copy. Top-level consumers boot against the winner and keep their own namespace root, table prefix, container and storage.
+Every plugin may bundle its own Composer copy. Each copy registers at `plugins_loaded:0`, and at priority `1` the loader initializes only the newest registered version. From 0.9 the loader entry is version-unique, so Composer's dedup cannot hide a newer copy. The winner then serves every `TangibleDDD\` class itself and reports a mixed load instead of hiding it. `Tangible_DDD_Versions::instance()->winner()` names the winning copy. Top-level consumers boot against the winner and keep their own namespace root, table prefix, container and storage.
 
 A consumer module is a strict namespace descendant that contributes commands, queries, listeners and long processes through a separate compiled container, while sharing its host consumer's runtime identity. See [Consumer modules](docs/consumer-modules.md).
 
@@ -225,7 +225,7 @@ For a prefix such as `acme_orders`, the framework maintains these WordPress tabl
 - `acme_orders_command_audit`
 - `acme_orders_touches`
 - `acme_orders_behaviour_workflows`, `acme_orders_behaviour_workflows_meta`, `acme_orders_behaviour_workflow_items`
-- from schema v10 (0.7): `acme_orders_ddd_wakeups`, `acme_orders_ddd_delivery_ledger`, `acme_orders_ddd_relay_pauses`
+- from schema v10 (0.9): `acme_orders_ddd_wakeups`, `acme_orders_ddd_delivery_ledger`, `acme_orders_ddd_relay_pauses`
 
 Schema v8 (`command_audit.intents`, shared with 0.6.13), v10 and v11 are additive only, and a 0.6 copy tolerates them.
 
@@ -318,7 +318,7 @@ every red step.
 
 ## Documentation
 
-- [CHANGELOG.md](CHANGELOG.md): 0.7.0 changes, migration from 0.6.x
+- [CHANGELOG.md](CHANGELOG.md): 0.9.1 changes, migration from 0.6.x
 - [Rollback runbook](docs/runbooks/rollback.md)
 - [Symfony guide](examples/symfony/README.md) and [plain-PHP guide](examples/plain-php-durable/README.md)
 - [Documentation map](docs/README.md)

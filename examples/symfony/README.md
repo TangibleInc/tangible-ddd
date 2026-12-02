@@ -1,4 +1,4 @@
-# Using tangible-ddd 0.7 on Symfony 7.4 (ddd-symfony)
+# Using tangible-ddd 0.9 on Symfony 7.4 (ddd-symfony)
 
 How a Symfony app installs and configures `TangibleDddBundle`. TXP is the first such app. This guide describes the integration branch after waves 1-5 (`dfa514a`); [the CHANGELOG](../../CHANGELOG.md) lists what each wave added. Nothing is published, so the app consumes the packages through Composer path repositories.
 

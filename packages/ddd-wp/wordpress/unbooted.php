@@ -11,7 +11,7 @@ namespace TangibleDDD\WordPress;
 // plugins_loaded, hooks.php is never included and neither its eager wiring
 // nor register_lazily() runs. The loader requires this file at its include
 // time in that branch and calls wire_unbooted(its root). Guarded by
-// function_exists: every 0.7+ copy ships it, and the first include wins.
+// function_exists: every 0.9+ copy ships it, and the first include wins.
 if (!function_exists(__NAMESPACE__ . '\\wire_unbooted')) {
 
   /**

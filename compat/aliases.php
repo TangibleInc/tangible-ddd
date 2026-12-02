@@ -7,7 +7,7 @@
  * keeps resolving from the winner's distribution instead of falling through
  * to an older vendored copy. The target must resolve in the winner.
  *
- * Empty in 0.7.0: the extraction keeps every FQCN (R1-R5, 18 moves and 17
+ * Empty in 0.9.1: the extraction keeps every FQCN (R1-R5, 18 moves and 17
  * splits all keep their names). An entry is added only when a class is
  * renamed, and never instead of keeping a frozen FQCN.
  *

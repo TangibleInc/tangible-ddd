@@ -38,9 +38,9 @@
         "quiz": {
             "file": "quiz/Config.php",
             "class": "Tangible\\Quiz\\Infra\\Config",
-            "source": "lms-monorepo:plugins/quiz/src/Infra/Config.php (quiz 0.7.0 line)",
+            "source": "lms-monorepo:plugins/quiz/src/Infra/Config.php (quiz 0.9.1 line)",
             "sha256": "9a20acee54cf957e37de4298a8cee3a638cfad9932419589eec9616aa6d22c30",
-            "args": ["0.7.0"],
+            "args": ["0.9.1"],
             "golden": {
                 "prefix": "tangible_quiz",
                 "table": "wp_tangible_quiz_integration_outbox",
@@ -49,7 +49,7 @@
                 "option": "tangible_quiz_outbox_pauses",
                 "domain_action": "tangible_quiz_domain_user_earned",
                 "integration_action": "tangible_quiz_integration_user_earned",
-                "version": "0.7.0"
+                "version": "0.9.1"
             }
         },
         "certificates": {

@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
  * The committed load.compiled-containers fixtures (register 7.1
  * L-0.6.5-compiled, 7.2; report D F5): copies of the ddd service factories
  * of the compiled containers shipped in tangible-lms-0.12.0,
- * tangible-quiz-0.7.0 and tangible-certificates-0.3.1, made by
+ * tangible-quiz-0.9.1 and tangible-certificates-0.3.1, made by
  * tests/Loader/bin/extract-compiled-container.php.
  *
  * Statically, here: every frozen `new \TangibleDDD\X(...)` and
@@ -21,7 +21,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class CompiledContainerFixturesTest extends TestCase
 {
-    private const FIXTURES = ['lms-0_12_0', 'quiz-0_7_0', 'certificates-0_3_1'];
+    private const FIXTURES = ['lms-0_12_0', 'quiz-0_9_1', 'certificates-0_3_1'];
 
     private static function dir(string $label): string
     {
@@ -47,7 +47,7 @@ final class CompiledContainerFixturesTest extends TestCase
     public function test_the_fixture_names_its_shipped_source_and_lints(string $label): void
     {
         $m = self::manifest($label);
-        $zip = ['lms-0_12_0' => 'tangible-lms-0.12.0.zip', 'quiz-0_7_0' => 'tangible-quiz-0.7.0.zip', 'certificates-0_3_1' => 'tangible-certificates-0.3.1.zip'][$label];
+        $zip = ['lms-0_12_0' => 'tangible-lms-0.12.0.zip', 'quiz-0_9_1' => 'tangible-quiz-0.9.1.zip', 'certificates-0_3_1' => 'tangible-certificates-0.3.1.zip'][$label];
 
         $this->assertSame($label, $m['label']);
         $this->assertSame($zip . ':var/container/CompiledContainer.php', $m['source']);
@@ -67,7 +67,7 @@ final class CompiledContainerFixturesTest extends TestCase
         // Report D section 4: 16 distinct ddd FQCNs in LMS, 15 in quiz, 16 in
         // certificates (the extractor also counts the IDDDConfig alias and
         // OutboxConfig::from_options, so it finds at least that many).
-        $this->assertGreaterThanOrEqual(['lms-0_12_0' => 16, 'quiz-0_7_0' => 15, 'certificates-0_3_1' => 16][$label], count($m['ddd_fqcns']));
+        $this->assertGreaterThanOrEqual(['lms-0_12_0' => 16, 'quiz-0_9_1' => 15, 'certificates-0_3_1' => 16][$label], count($m['ddd_fqcns']));
         foreach ([
             'TangibleDDD\\Application\\Persistence\\TransactionMiddleware',
             'TangibleDDD\\Application\\Process\\ProcessRunner',

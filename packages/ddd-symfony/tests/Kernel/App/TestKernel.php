@@ -108,7 +108,7 @@ final class TestKernel extends Kernel {
 
     // multi: two consumers (wave 5), the app and the Billing context in Postgres schema `billing`.
     $consumers = $this->variant === 'multi' ? ['consumers' => [
-      'sfk' => ['namespace_root' => __NAMESPACE__, 'version' => '0.7.0-test'],
+      'sfk' => ['namespace_root' => __NAMESPACE__, 'version' => '0.9.1-test'],
       'bil' => [
         'namespace_root' => 'TangibleDDD\\Symfony\\Tests\\Kernel\\Billing',
         'schema' => 'billing',
@@ -120,7 +120,7 @@ final class TestKernel extends Kernel {
       'prefix' => 'sfk',
       'namespace_root' => __NAMESPACE__,
       // version_env: the README's env form, with the variable unset (resolves to null, L4).
-      'version' => $this->variant === 'version_env' ? '%env(default::DDD_SF_TEST_UNSET_VERSION)%' : '0.7.0-test',
+      'version' => $this->variant === 'version_env' ? '%env(default::DDD_SF_TEST_UNSET_VERSION)%' : '0.9.1-test',
     ]];
     $container->extension('tangible_ddd', $consumers + [
       'connection' => 'default',

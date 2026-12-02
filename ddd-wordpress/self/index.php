@@ -1,7 +1,7 @@
 <?php
 /**
  * Forwarding shim (register 1.1 and X5; report B5). Owned by packaging from
- * the end of wave 2; ships for the whole compatibility window (>=0.6.2 <0.7).
+ * the end of wave 2; ships for the whole compatibility window (>=0.6.2 <0.9).
  *
  * The self-consumer container moved to packages/ddd-wp/wordpress/self/. Every
  * legacy loader's self-consume hook (`tangible_ddd_self_consume`, defined by

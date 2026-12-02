@@ -30,7 +30,7 @@ if (!class_exists('Tangible_DDD_Load_Diagnostics', false)) {
         /** Error name of the unsupported-version finding (rulings X1). */
         public const UNSUPPORTED_VERSION = 'TANGIBLE_DDD_UNSUPPORTED_VERSION';
 
-        /** Oldest in-window copy (register 0.1 X1: the window is >=0.6.2 <0.7). */
+        /** Oldest in-window copy (register 0.1 X1: the window is >=0.6.2 <0.9). */
         public const WINDOW_FLOOR = '0.6.2';
 
         /**

@@ -81,7 +81,7 @@ final class LoadDiagnosticsTest extends TestCase
                 $this->assertNotContains($rel, $files($tag), "{$fqcn} must not exist in in-window {$tag} (false positive)");
             }
             $this->assertFalse(
-                (new \Tangible_DDD_Winner_Autoloader($root, '0.7.0'))->file_for($fqcn) !== null,
+                (new \Tangible_DDD_Winner_Autoloader($root, '0.9.1'))->file_for($fqcn) !== null,
                 "{$fqcn} must not exist in this distribution"
             );
         }
@@ -90,7 +90,7 @@ final class LoadDiagnosticsTest extends TestCase
     public function test_a_registered_copy_below_the_window_is_evidence(): void
     {
         $evidence = \Tangible_DDD_Load_Diagnostics::pre_window_evidence(
-            ['0.2.4' => '/plugins/reporting/vendor/tangible/ddd', '0.6.5' => '/lms', '0.7.0' => '/n'],
+            ['0.2.4' => '/plugins/reporting/vendor/tangible/ddd', '0.6.5' => '/lms', '0.9.1' => '/n'],
             []
         );
 
@@ -103,7 +103,7 @@ final class LoadDiagnosticsTest extends TestCase
     {
         $src = $this->legacy_02_copy();
 
-        $evidence = \Tangible_DDD_Load_Diagnostics::pre_window_evidence(['0.7.0' => '/n']);
+        $evidence = \Tangible_DDD_Load_Diagnostics::pre_window_evidence(['0.9.1' => '/n']);
 
         $this->assertCount(count(\Tangible_DDD_Load_Diagnostics::PRE_WINDOW_FQCNS), $evidence);
         $this->assertStringContainsString($src, $evidence[0]);
@@ -115,9 +115,9 @@ final class LoadDiagnosticsTest extends TestCase
     public function test_in_window_copies_alone_produce_no_finding(): void
     {
         \Tangible_DDD_Load_Diagnostics::at_winner_boot(
-            '0.7.0',
+            '0.9.1',
             dirname(__DIR__, 3),
-            ['0.6.2' => '/a', '0.6.5' => '/b', '0.7.0' => dirname(__DIR__, 3)],
+            ['0.6.2' => '/a', '0.6.5' => '/b', '0.9.1' => dirname(__DIR__, 3)],
             true,
             [\TangibleDDD\Application\Process\LongProcess::class]
         );
@@ -135,7 +135,7 @@ final class LoadDiagnosticsTest extends TestCase
             return true;
         });
         try {
-            \Tangible_DDD_Load_Diagnostics::at_winner_boot('0.7.0', dirname(__DIR__, 3), ['0.2.4' => '/r', '0.7.0' => '/n'], true, []);
+            \Tangible_DDD_Load_Diagnostics::at_winner_boot('0.9.1', dirname(__DIR__, 3), ['0.2.4' => '/r', '0.9.1' => '/n'], true, []);
         } finally {
             restore_error_handler();
         }
@@ -158,7 +158,7 @@ final class LoadDiagnosticsTest extends TestCase
             return true;
         });
         try {
-            \Tangible_DDD_Load_Diagnostics::at_winner_boot('0.7.0', dirname(__DIR__, 3), ['0.7.0' => '/n'], false, []);
+            \Tangible_DDD_Load_Diagnostics::at_winner_boot('0.9.1', dirname(__DIR__, 3), ['0.9.1' => '/n'], false, []);
         } finally {
             restore_error_handler();
         }
@@ -189,7 +189,7 @@ final class LoadDiagnosticsTest extends TestCase
             $found
         ));
 
-        \Tangible_DDD_Load_Diagnostics::at_winner_boot('0.7.0', $root, ['0.7.0' => $root], false);
+        \Tangible_DDD_Load_Diagnostics::at_winner_boot('0.9.1', $root, ['0.9.1' => $root], false);
         $mine = array_filter(
             \Tangible_DDD_Load_Diagnostics::findings('mixed-load'),
             static fn(array $f): bool => str_contains($f['message'], $fqcn . ' was loaded from')

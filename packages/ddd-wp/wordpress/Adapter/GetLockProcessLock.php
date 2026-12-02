@@ -17,7 +17,7 @@ use TangibleDDD\Runtime\Lock\LockKey;
  * LockNotAcquired and leave neither name held.
  *
  * The legacy name has no consumer, tenant or database component and is
- * exactly what every 0.6 copy on the site takes, so mixed 0.6/0.7 requests
+ * exactly what every 0.6 copy on the site takes, so mixed 0.6/0.9 requests
  * keep excluding each other. Because GET_LOCK names are server-global, two
  * consumers (or subsites, or installs on one MySQL server) with the same
  * process id still serialize against each other while the legacy name is

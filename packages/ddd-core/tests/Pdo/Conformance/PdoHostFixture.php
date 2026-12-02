@@ -180,7 +180,7 @@ use TangibleDDD\Testing\RecordingSignalDispatcher;
  */
 final class PdoHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, FreshProcesses, RelayRace, StatementErrors, EffectStateHost, ProcessDecodeFaults, WorkItemHost {
 
-  public const CONSUMER_VERSION = '0.7.0-conformance';
+  public const CONSUMER_VERSION = '0.9.1-conformance';
 
   /** @var list<class-string<IIntegrationEvent>> the conformance facts a drain's delivery stage may hydrate by name */
   public const FACT_CLASSES = [
