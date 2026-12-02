@@ -27,6 +27,16 @@ parameters:
     - compat
     - ddd-wordpress/self/index.php
 
+  # The old Infra\Shared typed-list names are aliases of the Domain\Shared
+  # classes (0.6.7). Their files hold an `if (false)` declaration for IDEs
+  # that is never executed, and its shape (a final class without the abstract
+  # methods) is not valid PHP to analyse.
+  excludePaths:
+    analyse:
+      - packages/ddd-core/src/Infra/Shared/TypedList.php
+      - packages/ddd-core/src/Infra/Shared/IntList.php
+      - packages/ddd-core/src/Infra/Shared/StringList.php
+
   # Symbol discovery only: WordPress and WP-CLI stubs, and Action Scheduler's
   # procedural API, which packages/ddd-wp calls but does not bundle. The
   # ActionScheduler facade and store base class are there so the rollback
