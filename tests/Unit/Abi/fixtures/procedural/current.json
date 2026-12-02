@@ -176,6 +176,20 @@
                 }
             ]
         },
+        "TangibleDDD\\WordPress\\command_audit_has_intents_column": {
+            "file": "audit.php",
+            "byRef": false,
+            "returnType": "bool",
+            "params": [
+                {
+                    "name": "config",
+                    "type": "TangibleDDD\\Infra\\IDDDConfig",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
         "TangibleDDD\\WordPress\\command_audit_preflight": {
             "file": "audit.php",
             "byRef": false,
@@ -316,6 +330,27 @@
                 {
                     "name": "config",
                     "type": "TangibleDDD\\Infra\\IDDDConfig",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
+        "TangibleDDD\\WordPress\\ddd_column_exists": {
+            "file": "migrations.php",
+            "byRef": false,
+            "returnType": "bool",
+            "params": [
+                {
+                    "name": "table",
+                    "type": "string",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                },
+                {
+                    "name": "column",
+                    "type": "string",
                     "default": null,
                     "byRef": false,
                     "variadic": false
