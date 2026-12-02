@@ -2,6 +2,7 @@
 
 namespace TangibleDDD\WordPress;
 
+use TangibleDDD\Application\Outbox\OutboxConfig;
 use TangibleDDD\Infra\IDDDConfig;
 
 /**
@@ -91,6 +92,8 @@ function install_outbox_tables(IDDDConfig $config): void {
 
   dbDelta($outbox_sql);
   dbDelta($dlq_sql);
+
+  OutboxConfig::prime_options($config);
 }
 
 /**
