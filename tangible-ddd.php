@@ -320,6 +320,7 @@ if (!function_exists('tangible_ddd_initialize_0_7_0')) {
             'packages/ddd-wp/wordpress/integration-events.php',
             'packages/ddd-wp/wordpress/infrastructure-events.php',
             'packages/ddd-wp/wordpress/dashboard.php',
+            'packages/ddd-wp/wordpress/settle.php',
             // Executes WP_CLI::add_command (self-guarded on WP_CLI). Must be
             // required explicitly — procedural side-effect files are invisible
             // to the class autoloader, so "left to autoload" meant "never
@@ -343,6 +344,12 @@ if (!function_exists('tangible_ddd_initialize_0_7_0')) {
             && function_exists('TangibleDDD\\WordPress\\register_dashboard')
         ) {
             \TangibleDDD\WordPress\register_dashboard($path);
+        }
+        if (
+            function_exists('add_action')
+            && function_exists('TangibleDDD\\WordPress\\register_settle_route')
+        ) {
+            \TangibleDDD\WordPress\register_settle_route();
         }
     }
 }

@@ -1041,6 +1041,12 @@
                 }
             ]
         },
+        "TangibleDDD\\WordPress\\register_settle_route": {
+            "file": "settle.php",
+            "byRef": false,
+            "returnType": "void",
+            "params": []
+        },
         "TangibleDDD\\WordPress\\release_lock": {
             "file": "locking.php",
             "byRef": false,
@@ -1067,6 +1073,20 @@
             "byRef": false,
             "returnType": "void",
             "params": []
+        },
+        "TangibleDDD\\WordPress\\settle": {
+            "file": "settle.php",
+            "byRef": false,
+            "returnType": "TangibleDDD\\Infra\\Services\\SettleResult",
+            "params": [
+                {
+                    "name": "max_passes",
+                    "type": "int",
+                    "default": "\\TangibleDDD\\Infra\\Services\\DueWorkSettler::DEFAULT_MAX_PASSES",
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
         },
         "TangibleDDD\\WordPress\\sql_placeholders": {
             "file": "db.php",
