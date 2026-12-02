@@ -54,7 +54,7 @@ use TangibleDDD\Application\CQRS\CommandBusAware;
  * row a projection writes, a fact a reaction stages) does not exist yet
  * when the receipt is built, so it can never be in it. Return what handle()
  * itself decided; read the rest back with a query after the command. The
- * same holds for IReturningCommandHandler.
+ * same holds for IReturningCommandHandler and WorkflowHandler::set_result().
  *
  * WHY handle() IS NOT DECLARED ABSTRACT HERE: each concrete command adds its
  * own required, typed dependency parameters to handle(). An abstract method
