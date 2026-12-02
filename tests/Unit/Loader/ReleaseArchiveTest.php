@@ -60,7 +60,8 @@ final class ReleaseArchiveTest extends TestCase
         [$code, $out] = self::check(self::root());
 
         $this->assertSame(0, $code, $out);
-        $this->assertStringContainsString('ok   no tests/, docs/, tools/, examples/, packages/ddd-symfony/, packages/ddd-conformance/ or packages/*/tests/ in the archive', $out);
+        $this->assertStringContainsString('ok   no tests/, tools/, examples/, packages/ddd-symfony/, packages/ddd-conformance/ or packages/*/tests/ in the archive', $out);
+        $this->assertStringContainsString('ok   docs/agents.md', $out);
         $this->assertStringContainsString('ok   loader/tangible-ddd-0_7_0.php', $out);
     }
 
@@ -72,7 +73,7 @@ final class ReleaseArchiveTest extends TestCase
 
         $this->assertSame(1, $code, $out);
         foreach ([
-            'tests/Unit/FooTest.php', 'docs/x.md', 'tools/t.php', 'examples/plain-php/run.php',
+            'tests/Unit/FooTest.php', 'docs/x.md', '.claude/settings.json', 'tools/t.php', 'examples/plain-php/run.php',
             'packages/ddd-symfony/composer.json', 'packages/ddd-conformance/composer.json',
             'packages/ddd-core/tests/Unit/BarTest.php',
         ] as $leak) {
@@ -120,9 +121,14 @@ final class ReleaseArchiveTest extends TestCase
             'packages/ddd-wp/composer.json' => '{}',
             'packages/ddd-wp/src/Infra/Config.php' => "<?php\n",
             'packages/ddd-wp/wordpress/hooks.php' => "<?php\n",
+            // the three documents a consumer's AGENTS.md links to
+            'docs/agents.md' => "x\n",
+            'docs/modeling-rules.md' => "x\n",
+            '.claude/skills/tangible-ddd/SKILL.md' => "x\n",
             // dev-only
             'tests/Unit/FooTest.php' => "<?php\n",
             'docs/x.md' => "x\n",
+            '.claude/settings.json' => "{}\n",
             'tools/t.php' => "<?php\n",
             'examples/plain-php/run.php' => "<?php\n",
             'packages/ddd-symfony/composer.json' => '{}',

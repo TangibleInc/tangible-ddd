@@ -320,8 +320,11 @@ every red step.
 - [Wiring a consumer](docs/wiring-a-consumer.md)
 - [Consumer design interview](docs/consumer-design-interview.md)
 - [Consumer modules](docs/consumer-modules.md)
+- [Modeling rules](docs/modeling-rules.md)
 - [Release and migration ledger](docs/migration-0.2-to-0.3.md)
 - [Extraction contract register](docs/extraction/contract-register.md)
 - [Canonical agent skill](.claude/skills/tangible-ddd/SKILL.md)
+- [For coding agents](docs/agents.md): the file a consumer's `AGENTS.md`
+  points to inside `vendor/tangible/ddd/`
 
 Historical specs and plans are kept as a record of design decisions, and the documentation map labels them as historical. When a historical record disagrees with the installed package, the current source and tests win.
