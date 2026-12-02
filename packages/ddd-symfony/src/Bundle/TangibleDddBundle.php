@@ -369,7 +369,7 @@ final class TangibleDddBundle extends AbstractBundle {
       }
       try {
         $handler = (new HandlerClassNameInflector())->getClassName($class);
-      } catch (\LogicException) {
+      } catch (\TangibleDDD\IncorrectUsage) {
         $handler = $class . 'Handler'; // not in a Commands namespace: core keeps the handler beside the command
         $explicit[$class] = $handler;
       }

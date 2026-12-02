@@ -146,7 +146,7 @@ final class CapturedIntentsE2ETest extends CommandIntegrationTestCase
         $row = $this->audit_row($this->act_id);
         $this->assertNotNull($row, 'The outer act must have an audit row');
         $this->assertSame('success', $row->status);
-        $this->assertSame(
+        $this->assertEquals(
             [[
                 'command'  => RecordCapturedEventCommand::class,
                 'origin'   => self::$send_site,

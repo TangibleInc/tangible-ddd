@@ -49,7 +49,7 @@ final class HandlerMiddleware implements Middleware {
   private function conventional(string $class): ?object {
     try {
       $handlerClass = $this->inflector->getClassName($class);
-    } catch (\LogicException) {
+    } catch (\TangibleDDD\IncorrectUsage) {
       return null; // not in a Commands\ or Queries\ namespace
     }
     return $this->container->has($handlerClass) ? $this->container->get($handlerClass) : null;
