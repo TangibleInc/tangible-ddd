@@ -41,7 +41,7 @@ final class WpProcessV8Test extends V8TestCase {
 
   protected function setUp(): void {
     parent::setUp();
-    $this->installV9();
+    $this->installV10();
     $this->clock = new FrozenClock(new \DateTimeImmutable('@' . time()));
     $this->store = new WpdbProcessStore(new ProcessRepository($this->config), $this->config, $this->clock);
     V8IgnitedProcess::$runs = 0;

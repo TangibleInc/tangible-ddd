@@ -840,3 +840,23 @@ arrives on the next request, through the existing migration trigger.
 - The three-line boot smoke: consumer appears in `consumers()`,
   `owner_of(<some consumer class>)` resolves, framework version reads as
   expected.
+
+## 0.6.16 (feature gates read the schema version — schema v9)
+
+- **The outbox, process and command-audit gates no longer probe tables.**
+  `outbox_enabled()`, `processes_enabled()`, `command_audit_enabled()` and
+  `command_audit_has_intents_column()` read the installed schema version
+  through the new `ddd_schema_at_least($config, $version)`. The migration's
+  up-to-date fast path trusts the version alone. On a migrated site with no
+  persistent object cache this removes up to five queries per request
+  ([ADR 0020](adr/0020-feature-gates-read-the-schema-version.md)).
+  `table_reachable()` is removed.
+- **Schema v9** changes no table. It makes `<prefix>_ddd_schema_version` and
+  the outbox pause option (`<prefix>_outbox_pauses`) autoloaded. The pause
+  option is now always written with autoload on.
+- Consumer action: a test suite that creates the framework tables by calling
+  `install_tables()` or `install_outbox_tables()` directly must call
+  `ddd_maybe_migrate($config)` instead, or the gates read as off. Production
+  wiring through `boot()` needs no change.
+- Recovery: a site that lost its framework tables but kept its options
+  re-creates them after `<prefix>_ddd_schema_version` is deleted.

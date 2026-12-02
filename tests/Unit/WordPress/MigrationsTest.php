@@ -4,6 +4,7 @@ namespace TangibleDDD\Tests\Unit\WordPress;
 
 use PHPUnit\Framework\TestCase;
 use TangibleDDD\Tests\Fakes\FakeDDDConfig;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 use function TangibleDDD\WordPress\ddd_explicit_migrations;
 use function TangibleDDD\WordPress\ddd_pending_migrations;
@@ -51,6 +52,16 @@ class MigrationsTest extends TestCase {
     // constant, or consumers' fast-paths treat themselves as current and
     // never create the tables.
     $this->assertSame(11, DDD_SCHEMA_VERSION);
+  }
+
+  public function test_v9_migration_autoloads_the_pause_option(): void {
+    FakeSchema::reset();
+    $migrations = ddd_explicit_migrations();
+    $this->assertArrayHasKey(9, $migrations);
+
+    $migrations[9](new FakeDDDConfig());
+
+    $this->assertSame(['test_outbox_pauses' => true], $GLOBALS['_test_option_autoload']);
   }
 
   public function test_a_0_6_6_consumer_runs_8_to_11_in_order_and_each_has_an_entry(): void {

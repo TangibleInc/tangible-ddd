@@ -11,6 +11,7 @@ use TangibleDDD\Application\Events\Reactions;
 use TangibleDDD\Application\Exceptions\CommandDispatchedInsideCommand;
 use TangibleDDD\Application\Logging\Redactor;
 use TangibleDDD\Infra\IDDDConfig;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 /**
  * The act bracket (0.3, spec §6.2 + build ruling #1): CorrelationMiddleware
@@ -55,7 +56,10 @@ class ActBracketTest extends TestCase {
   private function make_bracket(string $prefix, bool $audit_enabled = true): CorrelationMiddleware {
     $config = $this->make_config($prefix);
     $wpdb = $this->createMock(\wpdb::class);
-    $wpdb->method('get_var')->willReturn($audit_enabled ? $config->table('command_audit') : null);
+    FakeSchema::reset();
+    if( $audit_enabled ) {
+      FakeSchema::install($config);
+    }
     $wpdb->method('prepare')->willReturnArgument(0);
     $wpdb->method('insert')->willReturnCallback(function ($table, $row) {
       $this->inserts[] = $row;

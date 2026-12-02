@@ -36,8 +36,9 @@ use TangibleDDD\Infra\IDDDConfig;
  *  - 7: behaviour_workflows_meta side table; JSON meta column write-dead,
  *       existing values pivoted into rows
  *  - 8: command_audit gains intents (as released in 0.6.13, captured intents)
- *  - 9: reserved for 0.6.16's v9 (no table change; the schema version and
- *       outbox pause options become autoloaded)
+ *  - 9: no table change; the schema version and outbox pause options become
+ *       autoloaded, so the version gate costs no query per request (as
+ *       released in 0.6.16)
  *  - 10: durable contracts (register section 8 wave 3, additive only, R5):
  *       ddd_wakeups, ddd_delivery_ledger, ddd_relay_pauses; outbox
  *       claim_token; long_processes version, ignition_key (UNIQUE with
@@ -70,10 +71,20 @@ function ddd_schema_installed(IDDDConfig $config): int {
 }
 
 /**
- * Whether this consumer's tables are at least at $version. The v10 adapters
- * (fenced outbox claim, intent table, ledger, version-fenced process store)
- * are wired only for consumers whose migration has run; until then the
- * 0.6-schema paths stay in use.
+ * Whether this consumer's installed schema has reached $version.
+ *
+ * The framework's feature gates (outbox, processes, command audit, audit
+ * intents) ask this instead of probing tables: the migration creates every
+ * framework table together and records the version only after it has run,
+ * so the version says everything a probe would. The option is autoloaded
+ * (schema v9), so this is a lookup in memory, not a query. Not cached here:
+ * get_option() already caches, and a long-lived worker must see a migration
+ * that its own init ran.
+ *
+ * The v10 adapters (fenced outbox claim, intent table, ledger,
+ * version-fenced process store) are gated the same way: they are wired only
+ * for consumers whose migration has run; until then the 0.6-schema paths
+ * stay in use.
  */
 function ddd_schema_at_least(IDDDConfig $config, int $version): bool {
   return ddd_schema_installed($config) >= $version;
@@ -196,9 +207,14 @@ function ddd_explicit_migrations(): array {
       ddd_add_column_if_missing($config->table('command_audit'), 'intents', 'JSON NULL', 'environment');
     },
 
-    // v9 — reserved: 0.6.16 ships its own v9 (no table change, options made
-    // autoloaded). A 0.6.16 site arrives here at v9 already.
+    // v9 — no table change, exactly as 0.6.16 ships it. Options written with
+    // autoload off keep it off until something sets it explicitly;
+    // update_option() only touches the flag when the value changes. The
+    // version option flips when ddd_maybe_migrate() writes the new version
+    // over the old; the pause option is flipped here (a no-op if it was never
+    // written). A 0.6.16 site arrives here at v9 already.
     9 => static function (IDDDConfig $config): void {
+      wp_set_option_autoload($config->option('outbox_pauses'), true);
     },
 
     // v10 — durable contracts (wave 3). Additive only (R5); see ddd_migrate_v10().
@@ -542,14 +558,18 @@ function ddd_add_index_if_missing(string $table, string $index, string $columns)
 
 /**
  * Run pending migrations for one consumer, if any. Version-gated: bails fast
- * when already current and tables exist, so it is cheap on every admin_init.
+ * when already current, so it is cheap on every init.
+ *
+ * The version is trusted: tables are not probed. A site whose tables were
+ * lost while its options survived (a partial restore or site copy) recovers
+ * by deleting the version option, which re-runs the whole migration on the
+ * next request; every step is idempotent.
  */
 function ddd_maybe_migrate(IDDDConfig $config): void {
   $key = ddd_schema_version_key($config);
   $installed = (int) get_option($key, 0);
 
-  // Fast path: up to date and tables present.
-  if ($installed >= DDD_SCHEMA_VERSION && outbox_enabled($config)) {
+  if ($installed >= DDD_SCHEMA_VERSION) {
     return;
   }
 
@@ -568,11 +588,6 @@ function ddd_maybe_migrate(IDDDConfig $config): void {
 
   // 1. dbDelta: create fresh + heal additive changes from the canonical schema.
   install_tables($config);
-  // The feature gates (outbox_enabled(), processes_enabled()) may have
-  // probed the tables absent earlier in this request: forget that, and let
-  // register_hooks() wire what it skipped (a fresh database's first request).
-  \TangibleDDD\WordPress\Adapter\WpSchema::forget_tables();
-  do_action(TABLES_INSTALLED_ACTION, $config);
 
   // 2. explicit migrations for the hard cases, in version order. A failed
   // one leaves the installed version where it was (the v10 adapters stay
@@ -594,7 +609,11 @@ function ddd_maybe_migrate(IDDDConfig $config): void {
     }
   }
 
-  update_option($key, DDD_SCHEMA_VERSION, false);
+  update_option($key, DDD_SCHEMA_VERSION, true);
+  // The feature gates (outbox_enabled(), processes_enabled()) read the
+  // version just written: let register_hooks() wire what it skipped while
+  // they were closed (a fresh database's first request).
+  do_action(TABLES_INSTALLED_ACTION, $config);
   delete_option($config->option('ddd_migration_error'));
   if ($retryAt !== 0) {
     delete_option($retryKey);

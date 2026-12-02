@@ -25,6 +25,7 @@ use TangibleDDD\Tests\Fakes\FakeProcessRepository;
 
 use function TangibleDDD\WordPress\boot;
 use function TangibleDDD\WordPress\boot_module;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 require_once __DIR__ . '/../../Fakes/Sidecar/Tangible/LMS/Extension/SuperTrace/Application/Commands/RecordTrace.php';
 require_once __DIR__ . '/../../Fakes/Sidecar/Tangible/LMS/Extension/SuperTrace/Domain/Events/TraceRecorded.php';
@@ -65,6 +66,8 @@ final class ConsumerModuleBootTest extends TestCase
 
         $this->hostPrefix = 'module_boot_' . ++self::$prefixSequence;
         $this->hostConfig = new DDDConfig($this->hostPrefix, self::HOST_ROOT, 'test');
+        FakeSchema::reset();
+        FakeSchema::install($this->hostConfig);
         $this->hostRunner = new ProcessRunner($this->hostConfig, new FakeProcessRepository());
         $this->moduleBus = new CommandBus(new ModuleNoopMiddleware());
         $this->hostContainer = new ModuleLifecycleContainer([

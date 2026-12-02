@@ -476,28 +476,17 @@ function table_reachable(string $table): bool {
 }
 
 /**
- * Check if outbox tables exist. Probed once per request
- * (WpSchema::reachable()); ddd_maybe_migrate() forgets the probe after it
- * installed the tables.
+ * Whether the outbox tables are installed. Read from the schema version, not
+ * probed: see ddd_schema_at_least().
  */
 function outbox_enabled(IDDDConfig $config): bool {
-  global $wpdb;
-
-  return \TangibleDDD\WordPress\Adapter\WpSchema::reachable(
-    $wpdb->prefix . $config->prefix() . '_integration_outbox',
-    __NAMESPACE__ . '\\table_reachable'
-  );
+  return ddd_schema_at_least($config, 1);
 }
 
 /**
- * Check if process tables exist. Probed once per request, like
- * outbox_enabled().
+ * Whether the process tables are installed. Read from the schema version,
+ * not probed: see ddd_schema_at_least().
  */
 function processes_enabled(IDDDConfig $config): bool {
-  global $wpdb;
-
-  return \TangibleDDD\WordPress\Adapter\WpSchema::reachable(
-    $wpdb->prefix . $config->prefix() . '_long_processes',
-    __NAMESPACE__ . '\\table_reachable'
-  );
+  return ddd_schema_at_least($config, 1);
 }

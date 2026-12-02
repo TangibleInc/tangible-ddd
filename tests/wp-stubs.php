@@ -299,8 +299,25 @@ if (!function_exists('get_current_screen')) {
 }
 
 if (!function_exists('get_option')) {
+  /** @var array<string, mixed> Options a test has set; see FakeSchema. */
+  global $_test_options;
+  $_test_options = [];
+
   function get_option(string $option, $default = false) {
-    return $default;
+    global $_test_options;
+    return array_key_exists($option, $_test_options ?? []) ? $_test_options[$option] : $default;
+  }
+}
+
+if (!function_exists('wp_set_option_autoload')) {
+  /** @var array<string, bool> */
+  global $_test_option_autoload;
+  $_test_option_autoload = [];
+
+  function wp_set_option_autoload(string $option, $autoload): bool {
+    global $_test_option_autoload;
+    $_test_option_autoload[$option] = (bool) $autoload;
+    return true;
   }
 }
 

@@ -12,6 +12,7 @@ use TangibleDDD\Application\Events\EventsUnitOfWork;
 use TangibleDDD\Application\Logging\Redactor;
 use TangibleDDD\Infra\DDDConfig;
 use TangibleDDD\Runtime\Audit\ActorKind;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 use TangibleDDD\WordPress\Adapter\WpActorProvider;
 use TangibleDDD\WordPress\Adapter\WpEnvironmentProvider;
 
@@ -25,13 +26,18 @@ final class WpAuditAdaptersTest extends TestCase {
 
   protected function setUp(): void {
     Correlation::reset();
+    FakeSchema::reset();
   }
 
   protected function tearDown(): void {
     Correlation::reset();
   }
 
-  private function wpdb(bool $table_exists): \wpdb {
+  /** The audit gate reads the installed schema version: installed = audit on. */
+  private function wpdb(bool $table_exists, string $prefix): \wpdb {
+    if ($table_exists) {
+      FakeSchema::install(new DDDConfig(prefix: $prefix, namespace_root: 'Acme\\Audit', version: '3.4.5'));
+    }
     return new class($table_exists) extends \wpdb {
       public array $inserts = [];
       public array $updates = [];
@@ -64,7 +70,7 @@ final class WpAuditAdaptersTest extends TestCase {
   }
 
   public function test_the_0_6_constructor_writes_the_0_6_audit_row(): void {
-    $GLOBALS['wpdb'] = $db = $this->wpdb(true);
+    $GLOBALS['wpdb'] = $db = $this->wpdb(true, 'auditwp1');
     $command = new class { public int $order_id = 9; public string $api_key = 'sekret'; };
 
     Correlation::within((new TraceContext('story-7'))->for_fact('evt-3', 'X'), fn () =>
@@ -91,7 +97,7 @@ final class WpAuditAdaptersTest extends TestCase {
   }
 
   public function test_without_the_audit_table_nothing_is_written_and_the_guard_still_holds(): void {
-    $GLOBALS['wpdb'] = $db = $this->wpdb(false);
+    $GLOBALS['wpdb'] = $db = $this->wpdb(false, 'auditwp2');
 
     $this->bracket('auditwp2')->execute(new \stdClass(), static fn () => null);
     self::assertSame([], $db->inserts);

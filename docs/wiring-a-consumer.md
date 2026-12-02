@@ -293,8 +293,22 @@ consumer prefixes:
 7. `behaviour_workflow_items`
 
 `boot()` registers migrations on `init` and `admin_init`; a separate activation
-hook is optional. `install_tables($config)` remains an idempotent explicit
-installer when an activation/CLI path needs it.
+hook is optional. When an activation or CLI path needs to migrate explicitly,
+call `ddd_maybe_migrate($config)`. `install_tables($config)` still creates the
+tables idempotently, but it does not record the schema version.
+
+The outbox, process and command-audit features switch on from the installed
+schema version (the autoloaded `<prefix>_ddd_schema_version` option), not by
+probing tables, so they cost no query per request
+([ADR 0020](adr/0020-feature-gates-read-the-schema-version.md)). Two
+consequences:
+
+- A test suite that creates the tables with `install_tables()` sees those
+  features as off. Run `ddd_maybe_migrate($config)` in its setup instead.
+- A site that lost these tables but kept its options (a partial restore, or a
+  site copy that skipped non-core tables) is repaired by deleting the
+  `<prefix>_ddd_schema_version` option. The next request re-runs the whole
+  migration.
 
 Doctrine consumers must exclude the seven framework table bare names from ORM
 schema-diff ownership. WordPress `dbDelta`, not Doctrine migrations, owns them.

@@ -42,19 +42,19 @@ final class WpParkedFactV9Test extends V8TestCase {
   public function test_a_fresh_install_migrates_to_v11_with_the_fact_column(): void {
     ddd_maybe_migrate($this->config);
 
-    self::assertSame(10, (int) get_option(ddd_schema_version_key($this->config)));
+    self::assertSame(11, (int) get_option(ddd_schema_version_key($this->config)));
     self::assertTrue($this->columnExists($this->table('ddd_wakeups'), 'fact'));
   }
 
   public function test_a_v10_consumer_gains_the_fact_column_at_v11(): void {
-    $this->installV9();
+    $this->installV10();
     $this->wpdb->query("ALTER TABLE `{$this->table('ddd_wakeups')}` DROP COLUMN `fact`");
     self::assertFalse($this->columnExists($this->table('ddd_wakeups'), 'fact'), 'a table as v10 shipped it');
 
     ddd_maybe_migrate($this->config);
 
     self::assertTrue($this->columnExists($this->table('ddd_wakeups'), 'fact'));
-    self::assertSame(10, (int) get_option(ddd_schema_version_key($this->config)));
+    self::assertSame(11, (int) get_option(ddd_schema_version_key($this->config)));
   }
 
   public function test_the_factory_serves_the_parking_scheduler_only_at_v11(): void {
@@ -63,15 +63,18 @@ final class WpParkedFactV9Test extends V8TestCase {
     self::assertInstanceOf(WpdbParkingScheduler::class, $scheduler);
     self::assertInstanceOf(ICarriesFacts::class, $scheduler);
 
-    update_option(ddd_schema_version_key($this->config), 9, false);
+    update_option(ddd_schema_version_key($this->config), 10, false);
     $v10 = HostDefaults::for(IWakeupScheduler::class, $this->config);
     self::assertInstanceOf(WpdbWakeupScheduler::class, $v10);
     self::assertNotInstanceOf(ICarriesFacts::class, $v10, 'v10 keeps the wave-3 delivery retry');
 
-    // 0.6.13's v8 (command_audit.intents) has no intent table: a consumer
-    // still at 8 stays on the 0.6 Action Scheduler path.
-    update_option(ddd_schema_version_key($this->config), 8, false);
-    self::assertInstanceOf(\TangibleDDD\WordPress\Adapter\ActionSchedulerWakeupScheduler::class, HostDefaults::for(IWakeupScheduler::class, $this->config));
+    // 0.6.13's v8 (command_audit.intents) and 0.6.16's v9 (autoloaded
+    // options) have no intent table: a consumer still at 8 or 9 stays on the
+    // 0.6 Action Scheduler path.
+    foreach ([9, 8] as $legacy) {
+      update_option(ddd_schema_version_key($this->config), $legacy, false);
+      self::assertInstanceOf(\TangibleDDD\WordPress\Adapter\ActionSchedulerWakeupScheduler::class, HostDefaults::for(IWakeupScheduler::class, $this->config), "schema $legacy");
+    }
   }
 
   public function test_a_parked_fact_round_trips_through_the_intent_row(): void {
@@ -89,7 +92,7 @@ final class WpParkedFactV9Test extends V8TestCase {
   }
 
   public function test_an_intent_without_a_fact_stores_null_and_works_on_a_v10_table(): void {
-    $this->installV9();
+    $this->installV10();
     $this->wpdb->query("ALTER TABLE `{$this->table('ddd_wakeups')}` DROP COLUMN `fact`");
     $scheduler = new WpdbWakeupScheduler($this->config);
 

@@ -30,7 +30,7 @@ final class WpProcessWakeE2ETest extends V8TestCase {
 
   protected function setUp(): void {
     parent::setUp();
-    $this->installV9();
+    $this->installV10();
     V8AwaitingProcess::$finished = 0;
     $this->runner = new ProcessRunner($this->config, new ProcessRepository($this->config));
     $this->runner->register_event(V8Fact::class);

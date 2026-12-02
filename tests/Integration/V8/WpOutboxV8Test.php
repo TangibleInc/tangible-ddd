@@ -38,7 +38,7 @@ final class WpOutboxV8Test extends V8TestCase {
 
   protected function setUp(): void {
     parent::setUp();
-    $this->installV9();
+    $this->installV10();
     $this->clock = new FrozenClock(new \DateTimeImmutable('@' . time()));
     $this->pauses = new WpRelayPauseStore($this->config, $this->clock);
     $this->store = new WpdbOutboxStore($this->repository(), $this->config, $this->clock, $this->pauses);

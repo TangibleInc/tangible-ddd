@@ -146,6 +146,25 @@ final class SchemaV8MigrationTest extends V8TestCase {
     self::assertSame([1, 1], [$report['ignition_backfilled'], $report['wakeups_backfilled']]);
   }
 
+  public function test_an_upgrade_from_0_6_16_at_v9_still_runs_the_durable_contracts(): void {
+    // A 0.6.16 database: the 0.6.13 tables, schema option 9 (autoloaded).
+    // Durable contracts must sit above 9, or this site would skip them.
+    SchemaV7::install($this->config);
+    $this->wpdb->query("ALTER TABLE `{$this->table('command_audit')}` ADD COLUMN `intents` JSON NULL AFTER `environment`");
+    update_option(\TangibleDDD\WordPress\ddd_schema_version_key($this->config), 9, true);
+    self::assertTrue(\TangibleDDD\WordPress\outbox_enabled($this->config), 'the 0.6 gates are open');
+    self::assertFalse(\TangibleDDD\WordPress\Adapter\WpSchema::is_v10($this->config), 'a 0.6.16 consumer is not on the durable-contract adapters');
+
+    ddd_maybe_migrate($this->config);
+
+    self::assertSame(DDD_SCHEMA_VERSION, ddd_schema_installed($this->config));
+    self::assertFalse(get_option($this->config->option('ddd_migration_error')));
+    foreach (self::V10_TABLES as $t) {
+      self::assertTrue($this->tableExists($this->table($t)), "$t created on upgrade from 0.6.16");
+    }
+    self::assertTrue($this->columnExists($this->table('ddd_wakeups'), 'fact'), 'v11 ran too');
+  }
+
   public function test_the_v10_migration_is_idempotent(): void {
     SchemaV7::install($this->config);
     $first = SchemaV7::process($this->config, V8IgnitedProcess::class, 'suspended', 1, self::E1);

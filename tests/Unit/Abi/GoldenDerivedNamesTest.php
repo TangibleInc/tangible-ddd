@@ -75,6 +75,8 @@ final class GoldenDerivedNamesTest extends TestCase {
     global $_test_action_registrations;
     $_test_action_registrations = [];
     $config = new RecordingConfig($this->config);
+    // The process and outbox gates read the installed schema version.
+    \TangibleDDD\Tests\Fakes\FakeSchema::install($config);
 
     register_process_hooks($config, static fn () => null);
     register_outbox_hooks($config, static fn () => null);

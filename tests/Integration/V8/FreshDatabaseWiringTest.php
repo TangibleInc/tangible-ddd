@@ -25,21 +25,19 @@ use const TangibleDDD\WordPress\TABLES_INSTALLED_ACTION;
  * before the migration trigger creates them at init:3. It used to cache
  * "absent" for the request and wire no #[StartsOn] / #[Awaits] hook, so the
  * first fact of a fresh install ignited nothing. Now ddd_maybe_migrate()
- * forgets the probes and announces the installed tables, and register_hooks()
- * wires what it skipped, in the same request.
+ * announces the installed tables once it has written the schema version the
+ * gates read, and register_hooks() wires what it skipped, in the same request.
  */
 final class FreshDatabaseWiringTest extends V8TestCase {
 
   protected function setUp(): void {
     parent::setUp();
-    WpSchema::forget_tables(); // earlier tests probed this prefix's tables before they were dropped
     remove_all_actions(TABLES_INSTALLED_ACTION);
     V8IgnitedProcess::$runs = 0;
   }
 
   protected function tearDown(): void {
     remove_all_actions(TABLES_INSTALLED_ACTION);
-    WpSchema::forget_tables();
     parent::tearDown();
   }
 
@@ -69,13 +67,13 @@ final class FreshDatabaseWiringTest extends V8TestCase {
 
     // init:2 — the consumer's hooks, before its tables exist.
     register_hooks($this->config, static fn () => $container);
-    self::assertFalse(processes_enabled($this->config), 'probed absent');
+    self::assertFalse(processes_enabled($this->config), 'no schema installed, so the gate is closed');
     self::assertFalse(has_action(V8Fact::integration_action()), 'nothing wired yet');
 
     // init:3 — the migration trigger creates the tables.
     ddd_maybe_migrate($this->config);
 
-    self::assertTrue(processes_enabled($this->config), 'the probe was forgotten');
+    self::assertTrue(processes_enabled($this->config), 'the gate reads the version just written');
     self::assertTrue(outbox_enabled($this->config));
     self::assertNotFalse(has_action(V8Fact::integration_action()), 'the #[StartsOn] ignition is wired in the same request');
 

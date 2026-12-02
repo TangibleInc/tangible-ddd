@@ -54,12 +54,12 @@ abstract class V8TestCase extends TestCase {
   }
 
   /** A fresh v10 (durable contracts) install, as an activation or the first admin_init would leave it. */
-  protected function installV9(): void {
+  protected function installV10(): void {
     if (!function_exists('dbDelta')) {
       require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     }
     install_tables($this->config);
-    update_option(ddd_schema_version_key($this->config), 9, false);
+    update_option(ddd_schema_version_key($this->config), \TangibleDDD\WordPress\Adapter\WpSchema::V10, false);
   }
 
   /** A fresh install at the current schema (v11 since wave 5: the parked-fact column). */
