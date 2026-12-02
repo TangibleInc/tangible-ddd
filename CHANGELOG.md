@@ -2,13 +2,13 @@
 
 All notable changes to `tangible/ddd` and the packages split out of it. One version line covers every package.
 
-## 0.7.0 (unreleased)
+## 0.9.1 (2026-12-02)
 
-Prepared on `future` (called `extraction/ddd-packages` until 2026-12-02). Nothing is tagged, and no package is published yet. The split mirrors come from `.github/workflows/split.yml`, which runs only by hand and pushes nothing.
+The first release of the package split. It was developed as 0.7.0 on the `future` branch (called `extraction/ddd-packages` until 2026-12-02) and renamed to 0.9.1 at release; there is no 0.7.x, 0.8.x or 0.9.0 release, and the extraction records under `docs/extraction/` still call it 0.7. Released as `tangible/ddd` for WordPress. The split mirrors (`tangible/ddd-core`, `tangible/ddd-symfony`) are not published yet; they come from `.github/workflows/split.yml`, which runs only by hand and pushes nothing.
 
 This entry describes the integration branch at `dfa514a`, plus the 0.6.7 to 0.6.16 releases merged in afterwards (see "Carried from 0.6.7 to 0.6.16"). All five waves of the extraction are merged and gated: the fixes (wave 1), the package split (wave 2), the durable contracts on three hosts (wave 3), the TXP process demands (wave 4), and the TXP process-kernel demands, the WordPress listener redelivery default and the house-style naming (wave 5). Wave-5 items are marked "(wave 5)" below.
 
-Guides for using 0.7 on each host:
+Guides for using 0.9 on each host:
 
 - WordPress: [README.md](README.md)
 - Symfony: [examples/symfony/README.md](examples/symfony/README.md)
@@ -29,34 +29,34 @@ The runtime that shipped as `tangible/ddd` 0.6.x is now four Composer packages i
 
 `tangible/ddd-conformance` is the shared scenario suite: 53 scenario ids, run on in-memory, pdo (MySQL 8), wp (WordPress + MySQL 8) and sf (Postgres 16). It is for development only and never ships.
 
-Every FQCN that consumers name is kept. Classes moved between directories, not between namespaces. 17 classes had a WordPress half and a portable half, and they were split so that each one's 0.6.5 constructor stays callable exactly as compiled code calls it. That includes the containers shipped inside tangible-lms 0.12.0, tangible-quiz 0.7.0 and tangible-certificates 0.3.1. Interfaces that consumers implement gained no abstract methods: `IDDDConfig`, `IOutboxRepository`, `IProcessRepository`, `IBehaviourWorkflowRepository`, `IOutboxPublisher`, `ICommandHandler`, `IQueryHandler`, `IAwaitMechanism` and the rest. Persisted and subscribed strings are unchanged: hook names, Action Scheduler groups and argument keys, option and table names, stored status values, and envelope keys.
+Every FQCN that consumers name is kept. Classes moved between directories, not between namespaces. 17 classes had a WordPress half and a portable half, and they were split so that each one's 0.6.5 constructor stays callable exactly as compiled code calls it. That includes the containers shipped inside tangible-lms 0.12.0, tangible-quiz 0.9.1 and tangible-certificates 0.3.1. Interfaces that consumers implement gained no abstract methods: `IDDDConfig`, `IOutboxRepository`, `IProcessRepository`, `IBehaviourWorkflowRepository`, `IOutboxPublisher`, `ICommandHandler`, `IQueryHandler`, `IAwaitMechanism` and the rest. Persisted and subscribed strings are unchanged: hook names, Action Scheduler groups and argument keys, option and table names, stored status values, and envelope keys.
 
 The release artifact of `tangible/ddd` contains none of `tests/`, `docs/`, `tools/`, `examples/`, `packages/ddd-symfony/`, `packages/ddd-conformance/` or any package `tests/`. `tests/Compat/release-artifact.sh` checks this on `git archive`.
 
 ### Carried from 0.6.7 to 0.6.16
 
-0.7 contains every 0.6 release up to 0.6.16, merged release by release. What each one changed is in [docs/migration-0.2-to-0.3.md](docs/migration-0.2-to-0.3.md); this lists only where 0.7 differs from the 0.6 release.
+0.9 contains every 0.6 release up to 0.6.16, merged release by release. What each one changed is in [docs/migration-0.2-to-0.3.md](docs/migration-0.2-to-0.3.md); this lists only where 0.9 differs from the 0.6 release.
 
 - **Typed lists (0.6.7), `IncorrectUsage` (0.6.12), captured intents (0.6.13, 0.6.14) and workflow receipts (0.6.15)** live in `packages/ddd-core`, so the Symfony and plain-PHP hosts have them too.
 - **Captured intents in the audit row.** The record travels through the audit port: `AuditClose` has an optional trailing `$intents`. The WordPress sink writes it to `command_audit.intents`. The Symfony and plain-PHP hosts have no column for it yet and drop it.
-- **A failing audit write.** On 0.6 the exception surfaced from the command. On 0.7 a failing audit sink is logged and signalled and never changes the command's outcome; the act's captured intents are forgotten either way.
+- **A failing audit write.** On 0.6 the exception surfaced from the command. On 0.9 a failing audit sink is logged and signalled and never changes the command's outcome; the act's captured intents are forgotten either way.
 - **Settle (0.6.10, 0.6.11)** runs the relay tick the recurring outbox action runs (`WpRelayTick`), so it also re-projects wakeups, restores lost redeliveries and scans for stranded processes.
 - **Feature gates read the schema version (0.6.16).** `TangibleDDD\WordPress\TABLES_INSTALLED_ACTION` now fires after the schema version is written, not after `install_tables()`, because the gates open on the version. `table_reachable()` is kept for callers that still name it; the framework no longer calls it.
 - **The Composer download** ships `docs/agents.md`, `docs/modeling-rules.md` and `.claude/skills/tangible-ddd/SKILL.md`, as since 0.6.8, and nothing else under `docs/` or `.claude/`.
-- **Programming errors in the 0.7 code are `IncorrectUsage` too.** The 26 bare `\LogicException` throws the 0.7 code had (a port that was never wired, an API called the wrong way, a class that broke its own contract) throw `IncorrectUsage`, an `\Error`: `catch (\Exception)` and `catch (\LogicException)` no longer see them. One case is not a programming error and has its own catchable class: a stranded-process repair asked of a WordPress consumer whose schema is below v10 throws `TangibleDDD\Application\Process\Repair\RepairUnavailable` (a `\RuntimeException`). The named exception classes that extend `\LogicException` (`NoEffectJournal`, `EffectInsideTransaction` and others) are unchanged.
+- **Programming errors in the 0.9 code are `IncorrectUsage` too.** The 26 bare `\LogicException` throws the 0.9 code had (a port that was never wired, an API called the wrong way, a class that broke its own contract) throw `IncorrectUsage`, an `\Error`: `catch (\Exception)` and `catch (\LogicException)` no longer see them. One case is not a programming error and has its own catchable class: a stranded-process repair asked of a WordPress consumer whose schema is below v10 throws `TangibleDDD\Application\Process\Repair\RepairUnavailable` (a `\RuntimeException`). The named exception classes that extend `\LogicException` (`NoEffectJournal`, `EffectInsideTransaction` and others) are unchanged.
 
 ### Fixed
 
 These three 0.6.x bugs are fixed here. The same fixes, in a form that needs no schema change, are prepared on `hotfix/0.6.7`. That branch is not released.
 
-- **A NULL or failed `GET_LOCK` ran a process step unlocked.** The old check was `(string) $acquired === '0'`, which let a NULL result through. Now only a definite acquisition enters the critical section. A timeout, a NULL or a query error all mean "not acquired": no step runs and nothing is saved. On 0.7 the wake is re-queued instead of lost (a ResumeRetry intent). On 0.6.7 the failed Action Scheduler action stays visible for a manual retry instead.
+- **A NULL or failed `GET_LOCK` ran a process step unlocked.** The old check was `(string) $acquired === '0'`, which let a NULL result through. Now only a definite acquisition enters the critical section. A timeout, a NULL or a query error all mean "not acquired": no step runs and nothing is saved. On 0.9 the wake is re-queued instead of lost (a ResumeRetry intent). On 0.6.7 the failed Action Scheduler action stays visible for a manual retry instead.
   - *Consumer impact:* a contended process now waits its turn where it used to run unlocked. Any consumer with processes is affected; cred is the one that ignites them by fact.
 - **`#[StartsOn]` ignition was check-then-insert.** Two deliveries of one fact could both ignite a process. Now exactly one ignited process row exists per `(process class, event id)`, enforced by `UNIQUE (process_class, ignition_key)`. The losing delivery returns quietly without running a step. A dead-letter replay keeps the fact's event id, so it no longer double-ignites either. On 0.6.7 a named lock covers the re-check and the insert, and replay still mints a new id. Manual `start()` calls are never deduplicated.
   - *Consumer impact:* cred is the only consumer that ignites processes from facts. A redelivered or replayed fact no longer starts a second process.
-- **Delayed facts were delayed twice.** The outbox row already carried `scheduled_at = now + delay`, and the Action Scheduler publisher added the delay again, and again on every relay retry. The due time is now absolute UTC on the row and is honoured once (`max(now, due)`). Retries are gated by `next_attempt_at` only. Rows written by older code are not delayed again. 0.7 writes `delay_seconds = 0`, so a 0.6 winner relays those rows on time too. **Behaviour change: delays halve to their declared value.** Action Scheduler actions queued before the upgrade keep the doubled delay.
+- **Delayed facts were delayed twice.** The outbox row already carried `scheduled_at = now + delay`, and the Action Scheduler publisher added the delay again, and again on every relay retry. The due time is now absolute UTC on the row and is honoured once (`max(now, due)`). Retries are gated by `next_attempt_at` only. Rows written by older code are not delayed again. 0.9 writes `delay_seconds = 0`, so a 0.6 winner relays those rows on time too. **Behaviour change: delays halve to their declared value.** Action Scheduler actions queued before the upgrade keep the doubled delay.
   - *Consumer impact:* only tangible-cred emits delayed facts. Its call sites at `9459b949` work out as follows:
 
-    | cred fact | Raised with | Effective delay on 0.6.x | On 0.7 |
+    | cred fact | Raised with | Effective delay on 0.6.x | On 0.9 |
     |---|---|---|---|
     | `EndpointAuthRefresh` (auth not ready yet) | `delay = 60` | about 120 s, plus 60 s per relay retry | 60 s |
     | `EndpointAuthRefresh` (token refresh) | `delay = max(1, expires_at − now − max(30, min_ttl_seconds))` | twice the time to the refresh point. A token that lives 3600 s with the 30 s skew was refreshed after about 7140 s, roughly an hour **after** it expired | 3570 s, 30 s **before** expiry |
@@ -71,11 +71,11 @@ These three 0.6.x bugs are fixed here. The same fixes, in a form that needs no s
 
 - PHP 8.2 is the floor in the manifests and in the plugin header. Symfony 7.4 already required it.
 - `symfony/yaml` is now a `require`, not a `require-dev`. Without it the self-consumer silently disappeared. `psr/log` (`^1|^2|^3`) is required as well, because runtime loggers are PSR-3.
-- The loader runs through a version-unique Composer `files` entry, `loader/tangible-ddd-0_7_0.php`. Composer's cross-vendor dedup can therefore no longer hide a newer copy behind an older one, and newest-wins holds whichever plugin's autoloader runs first. The winner's autoloader serves every `TangibleDDD\` class from its own `packages/ddd-core` and `packages/ddd-wp`, and consults the `compat/` map. It reports these cases instead of hiding them:
+- The loader runs through a version-unique Composer `files` entry, `loader/tangible-ddd-0_9_1.php`. Composer's cross-vendor dedup can therefore no longer hide a newer copy behind an older one, and newest-wins holds whichever plugin's autoloader runs first. The winner's autoloader serves every `TangibleDDD\` class from its own `packages/ddd-core` and `packages/ddd-wp`, and consults the `compat/` map. It reports these cases instead of hiding them:
   - a fall-through to another copy;
   - a class an older copy loaded before the winner booted (a mixed load);
   - a 0.2.x copy on the site, raised as `TANGIBLE_DDD_UNSUPPORTED_VERSION` under `WP_DEBUG` and logged otherwise.
-- **WordPress schema versions are renumbered above 0.6.16.** 0.6.13 shipped its own schema version 8 (`command_audit.intents`, `JSON NULL` after `environment`, from captured intents) and 0.6.16 its own version 9 (no table change; the schema version and outbox pause options become autoloaded). 0.7 carries that same v8 and v9, so a fresh 0.7 install and a 0.6.16 site upgraded to 0.7 end on the same schema, and the durable contracts move to v10 and the parked-fact column to v11. A 0.6.16 site stores 9, so it runs v10 and v11 on upgrade; a 0.6.13 site runs v9, v10 and v11; a 0.6.6 site runs v8 to v11. In code: `DDD_SCHEMA_VERSION = 11`, `ddd_migrate_v10()` (was `ddd_migrate_v8()`), `WpSchema::V10` / `is_v10()` for the durable contracts and `WpSchema::V11` / `is_v11()` for the parked fact, and the report option `{prefix}_ddd_v10_migration_report`. The entries below use the new numbers.
+- **WordPress schema versions are renumbered above 0.6.16.** 0.6.13 shipped its own schema version 8 (`command_audit.intents`, `JSON NULL` after `environment`, from captured intents) and 0.6.16 its own version 9 (no table change; the schema version and outbox pause options become autoloaded). 0.9 carries that same v8 and v9, so a fresh 0.9 install and a 0.6.16 site upgraded to 0.9 end on the same schema, and the durable contracts move to v10 and the parked-fact column to v11. A 0.6.16 site stores 9, so it runs v10 and v11 on upgrade; a 0.6.13 site runs v9, v10 and v11; a 0.6.6 site runs v8 to v11. In code: `DDD_SCHEMA_VERSION = 11`, `ddd_migrate_v10()` (was `ddd_migrate_v8()`), `WpSchema::V10` / `is_v10()` for the durable contracts and `WpSchema::V11` / `is_v11()` for the parked fact, and the report option `{prefix}_ddd_v10_migration_report`. The entries below use the new numbers.
 - WordPress schema version 10 is additive only. It adds:
   - the tables `{prefix}_ddd_wakeups`, `{prefix}_ddd_delivery_ledger` and `{prefix}_ddd_relay_pauses`;
   - the nullable `long_processes` columns `ignition_key` (unique together with `process_class`, backfilled from ignition-path rows; duplicates are reported, never deleted), `quarantine_reason`, `version` and `start_path`;
@@ -155,16 +155,16 @@ Both SQL schemas only grow. A shipped file is never edited, and every change is 
 
 ### Naming
 
-Every API added in 0.7 follows the house style. Methods and properties are snake_case. Accessors prefer a bare noun (`status()`, `event_id`, `last_error()`): drop `get_` where the name reads fine without it, and keep it where the bare noun would be ambiguous, would read like a verb, or would break a family of existing names. That part is a preference, not a rule. Predicates start with `is_` or `has_` (`is_unheard()`, `is_satisfied()`). Lookups are `find()` / `find_*()`, and keyed lookups end in `_of()` (`version_of()`, `event_class_of()`). Interfaces are I-prefixed.
+Every API added in 0.9 follows the house style. Methods and properties are snake_case. Accessors prefer a bare noun (`status()`, `event_id`, `last_error()`): drop `get_` where the name reads fine without it, and keep it where the bare noun would be ambiguous, would read like a verb, or would break a family of existing names. That part is a preference, not a rule. Predicates start with `is_` or `has_` (`is_unheard()`, `is_satisfied()`). Lookups are `find()` / `find_*()`, and keyed lookups end in `_of()` (`version_of()`, `event_class_of()`). Interfaces are I-prefixed.
 
 The 0.6 API keeps its names: `get_id()`, `get_event_class()`, `get_command()`, `get_by_*()` and the rest. Framework callbacks keep the framework's names, such as `__invoke()`, Symfony `process()` and `getConfigTreeBuilder()`. The full rename of the extraction-era names (402 members) is in `docs/extraction/naming/table.json`.
 
 ### Supported combinations
 
-- WordPress with `tangible/ddd` 0.7.0: supported in each of these setups. The newest copy wins and every `TangibleDDD\` class loads from it, including next to plugins that use the Jetpack Autoloader.
-  - 0.7.0 alone;
+- WordPress with `tangible/ddd` 0.9.1: supported in each of these setups. The newest copy wins and every `TangibleDDD\` class loads from it, including next to plugins that use the Jetpack Autoloader.
+  - 0.9.1 alone;
   - beside any 0.6.2 to 0.6.7 copy, in either load order;
-  - beside the same 0.7.0 in another plugin;
+  - beside the same 0.9.1 in another plugin;
   - with `tangible-ddd` activated as a plugin.
 - MySQL 8 and Postgres 16 are claimed. MariaDB 11.4 is tested for the WordPress path (`wp-integration` and `conformance-wp` in the full gate). MariaDB is not claimed for `TangibleDDD\Defaults\Pdo`.
 - Fixed before release: on MariaDB, appending a unique integration event through `WpdbOutboxStore` failed with a SQL syntax error (`CAST(… AS JSON)` is MySQL-only). The store now compares payloads with `JSON_EQUALS()` on MariaDB, which needs MariaDB 10.7 or newer.
@@ -175,7 +175,7 @@ The 0.6 API keeps its names: `get_id()`, `get_event_class()`, `get_command()`, `
 
 ### Migrating a WordPress plugin from 0.6.x
 
-1. **Keep requiring `tangible/ddd`** and change the constraint, for example `"tangible/ddd": "^0.7"`. Do not require `tangible/ddd-core` or `tangible/ddd-wp` directly. The root package replaces both. A WordPress plugin that bundles `ddd-core` without `tangible/ddd` is unsupported, because on WordPress core always comes from the winning distribution.
+1. **Keep requiring `tangible/ddd`** and change the constraint, for example `"tangible/ddd": "^0.9"`. Do not require `tangible/ddd-core` or `tangible/ddd-wp` directly. The root package replaces both. A WordPress plugin that bundles `ddd-core` without `tangible/ddd` is unsupported, because on WordPress core always comes from the winning distribution.
 2. **Run PHP 8.2 or later**, and let Composer install `symfony/yaml` and `psr/log`. They are runtime dependencies now, so a `--no-dev` build must include them. As before, roots that use `minimum-stability: stable` must restate `"league/tactician": "^2.0-rc1"`.
 3. **No code changes are expected.** Your `IDDDConfig`, handlers, listeners, repositories, processes and YAML service definitions load unchanged, and a container compiled against 0.6.5 keeps working.
    - Code that `require`s files under `vendor/tangible/ddd/ddd-src/` or `ddd-wordpress/` directly should stop. The sources now live in `packages/ddd-core/src`, `packages/ddd-wp/src` and `packages/ddd-wp/wordpress`.
@@ -187,13 +187,13 @@ The 0.6 API keeps its names: `get_id()`, `get_event_class()`, `get_command()`, `
 8. **Stay inside what WordPress supports.**
    - Keyed awaits, `AwaitAny`, dynamic `AwaitAll`, external effects (D1) and fact-ignited workflows (D10) are not wired on WordPress, and a 0.6 winner could not decode their state after a rollback. Keep to `AwaitEvent` (with or without `timeout_seconds`) and extractor-keyed `AwaitAll`.
    - `AwaitAlarm` runs on WordPress (`process.alarm-long`), but 0.6 does not know the class. A 0.6 winner reads a process suspended on one as having no await, and the rollback fixtures do not cover what its alarm then does. Avoid it while a rollback to 0.6 is still possible.
-9. **Before rolling back to 0.6.x, run `wp ddd drain --before-rollback`.** 0.7 writes only what 0.6 can read on the shared tables (outbox rows stay `completed`, quarantined processes are `failed`), and 0.6 tolerates the newer schema version. Some work is 0.7-only and is lost on a rollback unless you drain it first: pending `{prefix}_ddd_redeliver` and `{prefix}_ddd_wakeup` actions, and facts relayed by reference. At schema v10 a `{prefix}_ddd_wakeup` action can be the only copy of a parked answer, because its fact's resume subscriber was already marked delivered. Processes waiting at an `#[Async]` step stall under 0.6 until you roll forward. The steps are in [docs/runbooks/rollback.md](docs/runbooks/rollback.md).
+9. **Before rolling back to 0.6.x, run `wp ddd drain --before-rollback`.** 0.9 writes only what 0.6 can read on the shared tables (outbox rows stay `completed`, quarantined processes are `failed`), and 0.6 tolerates the newer schema version. Some work is 0.9-only and is lost on a rollback unless you drain it first: pending `{prefix}_ddd_redeliver` and `{prefix}_ddd_wakeup` actions, and facts relayed by reference. At schema v10 a `{prefix}_ddd_wakeup` action can be the only copy of a parked answer, because its fact's resume subscriber was already marked delivered. Processes waiting at an `#[Async]` step stall under 0.6 until you roll forward. The steps are in [docs/runbooks/rollback.md](docs/runbooks/rollback.md).
 10. **Know which version your site reports.** While an older copy loads first, `Infra\Config::version()` and the dashboard can still show that copy's version, because `TANGIBLE_DDD_VERSION` keeps the value of the first copy that defined it. `Tangible_DDD_Versions::instance()->winner()` is authoritative.
 11. **Test bootstraps that stub WordPress.** A bootstrap that defines `add_action` before `vendor/autoload.php` and never fires `plugins_loaded` gets no `HostDefaults` wiring from the loader. Require `packages/ddd-wp/wordpress/unbooted.php` from your `tangible/ddd` copy and call `TangibleDDD\WordPress\wire_unbooted($root)` with that copy's root.
 
-### Migrating a Symfony app or a plain-PHP host from an earlier 0.7 build
+### Migrating a Symfony app or a plain-PHP host from a pre-release build
 
-Nothing was released before 0.7.0, so this only concerns apps that track the integration branch, such as TXP.
+Nothing was released before 0.9.1, so this only concerns apps that tracked the integration branch while it was called 0.7.0, such as TXP.
 
 1. **Apply the new schema files.** ddd-symfony: `bin/console ddd:schema:dump --since=009` prints `010_delivery_notes.sql` and `011_effect_states_and_facts.sql`. Without 011 the effect journal fails on `recorded_at`. Plain PHP: apply `packages/ddd-core/schema/mysql8/010_effect_recorded.sql` and `011_job_facts.sql`. `SchemaCheck` names any table that is missing. Effect entries stored before the new schema have no recorded mark, so they list as unrecorded in the `effect` layer once they are older than 300 s.
 2. **Check `catch (\RuntimeException)` around saves.** `PersistenceConflict` is a `ConflictException` now and no longer a `\RuntimeException` (L10).

@@ -316,7 +316,7 @@ class IntentsMiddlewareTest extends TestCase {
       return 'ok';
     });
 
-    // On 0.7 a failing audit sink never changes the command's outcome
+    // On 0.9 a failing audit sink never changes the command's outcome
     // (CorrelationMiddleware logs and signals it), so the result comes back.
     // On 0.6 the write's exception surfaced; either way the state is forgotten.
     $this->assertSame('ok', $this->bus->handle(new FakeOuterCommand()));

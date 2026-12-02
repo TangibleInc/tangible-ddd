@@ -22,10 +22,10 @@ final class LoaderFixturesTest extends TestCase
     /** @return list<array{0: string, 1: list<string>, 2: string, 3: string, 4: array<string, mixed>}> */
     private static function cases(): array
     {
-        $env = 'DDD_N_VERSION=0.7.0 DDD_LEGACY=' . escapeshellarg('legacy-0_6_2=0.6.2 legacy-0_6_5=0.6.5')
+        $env = 'DDD_N_VERSION=0.9.1 DDD_LEGACY=' . escapeshellarg('legacy-0_6_2=0.6.2 legacy-0_6_5=0.6.5')
             . ' DDD_NEGATIVE=legacy-0_2_5=0.2.5 DDD_PRELOAD=preload-0_6_5=0.6.5'
-            . ' DDD_N_NEXT_VERSION=0.7.1 DDD_JETPACK_LEGACY=jp-legacy-0_6_5=0.6.5'
-            . ' DDD_COMPILED=' . escapeshellarg('cc-lms-0_12_0=jetpack cc-quiz-0_7_0=jetpack cc-certificates-0_3_1=composer')
+            . ' DDD_N_NEXT_VERSION=0.9.2 DDD_JETPACK_LEGACY=jp-legacy-0_6_5=0.6.5'
+            . ' DDD_COMPILED=' . escapeshellarg('cc-lms-0_12_0=jetpack cc-quiz-0_9_1=jetpack cc-certificates-0_3_1=composer')
             . ' DDD_COMPILED_VERSION=0.6.5';
         exec($env . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(self::loader_dir() . '/cases.php') . ' 2>&1', $lines, $code);
         self::assertSame(0, $code, implode("\n", $lines));
@@ -67,12 +67,12 @@ final class LoaderFixturesTest extends TestCase
         // TangibleDDD\ class from one distribution path.
         $by_id = array_column(self::cases(), null, 0);
         $expect = [
-            'load.jetpack-mixed[jetpack-older,jetpack-first]' => [['fx-jp-new/fx-jp-new.php', 'fx-next/fx-next.php'], '0.7.1', 'next'],
-            'load.jetpack-mixed[jetpack-older,plain-first]' => [['fx-next/fx-next.php', 'fx-jp-new/fx-jp-new.php'], '0.7.1', 'next'],
-            'load.jetpack-mixed[jetpack-newer,jetpack-first]' => [['fx-jp-next/fx-jp-next.php', 'fx-new/fx-new.php'], '0.7.1', 'jp-next'],
-            'load.jetpack-mixed[jetpack-newer,plain-first]' => [['fx-new/fx-new.php', 'fx-jp-next/fx-jp-next.php'], '0.7.1', 'jp-next'],
-            'load.jetpack-mixed[jp-legacy-0_6_5,jetpack-first]' => [['fx-jp-legacy-0_6_5/fx-jp-legacy-0_6_5.php', 'fx-new/fx-new.php'], '0.7.0', 'new'],
-            'load.jetpack-mixed[jp-legacy-0_6_5,plain-first]' => [['fx-new/fx-new.php', 'fx-jp-legacy-0_6_5/fx-jp-legacy-0_6_5.php'], '0.7.0', 'new'],
+            'load.jetpack-mixed[jetpack-older,jetpack-first]' => [['fx-jp-new/fx-jp-new.php', 'fx-next/fx-next.php'], '0.9.2', 'next'],
+            'load.jetpack-mixed[jetpack-older,plain-first]' => [['fx-next/fx-next.php', 'fx-jp-new/fx-jp-new.php'], '0.9.2', 'next'],
+            'load.jetpack-mixed[jetpack-newer,jetpack-first]' => [['fx-jp-next/fx-jp-next.php', 'fx-new/fx-new.php'], '0.9.2', 'jp-next'],
+            'load.jetpack-mixed[jetpack-newer,plain-first]' => [['fx-new/fx-new.php', 'fx-jp-next/fx-jp-next.php'], '0.9.2', 'jp-next'],
+            'load.jetpack-mixed[jp-legacy-0_6_5,jetpack-first]' => [['fx-jp-legacy-0_6_5/fx-jp-legacy-0_6_5.php', 'fx-new/fx-new.php'], '0.9.1', 'new'],
+            'load.jetpack-mixed[jp-legacy-0_6_5,plain-first]' => [['fx-new/fx-new.php', 'fx-jp-legacy-0_6_5/fx-jp-legacy-0_6_5.php'], '0.9.1', 'new'],
         ];
         foreach ($expect as $id => [$plugins, $version, $copy]) {
             $this->assertArrayHasKey($id, $by_id);
@@ -88,7 +88,7 @@ final class LoaderFixturesTest extends TestCase
     public function test_compiled_containers_resolve_all_three_shipped_fixtures_under_n_in_both_orders(): void
     {
         $by_id = array_column(self::cases(), null, 0);
-        $cc = ['fx-cc-lms-0_12_0/fx-cc-lms-0_12_0.php', 'fx-cc-quiz-0_7_0/fx-cc-quiz-0_7_0.php', 'fx-cc-certificates-0_3_1/fx-cc-certificates-0_3_1.php'];
+        $cc = ['fx-cc-lms-0_12_0/fx-cc-lms-0_12_0.php', 'fx-cc-quiz-0_9_1/fx-cc-quiz-0_9_1.php', 'fx-cc-certificates-0_3_1/fx-cc-certificates-0_3_1.php'];
 
         foreach (['legacy-first' => [...$cc, 'fx-new/fx-new.php'], 'new-first' => ['fx-new/fx-new.php', ...$cc]] as $order => $plugins) {
             $id = "load.compiled-containers[{$order}]";
@@ -96,9 +96,9 @@ final class LoaderFixturesTest extends TestCase
             [, $active, , , $spec] = $by_id[$id];
             $this->assertSame($plugins, $active);
             $this->assertSame('new', $spec['winner_copy']);
-            $this->assertSame(['lms-0_12_0', 'quiz-0_7_0', 'certificates-0_3_1'], $spec['compiled']);
-            $this->assertSame(['0.6.5', '0.7.0'], $spec['registered_versions']);
-            $this->assertSame(['cc-lms-0_12_0', 'cc-quiz-0_7_0', 'cc-certificates-0_3_1'], $spec['losers']);
+            $this->assertSame(['lms-0_12_0', 'quiz-0_9_1', 'certificates-0_3_1'], $spec['compiled']);
+            $this->assertSame(['0.6.5', '0.9.1'], $spec['registered_versions']);
+            $this->assertSame(['cc-lms-0_12_0', 'cc-quiz-0_9_1', 'cc-certificates-0_3_1'], $spec['losers']);
             $this->assertTrue($spec['single_origin']);
             $this->assertTrue($spec['jetpack'], 'LMS and quiz load through the Jetpack Autoloader');
         }
@@ -110,7 +110,7 @@ final class LoaderFixturesTest extends TestCase
         // as Jetpack or plain Composer plugins (LMS and quiz ship the Jetpack
         // Autoloader, certificates does not).
         exec(
-            'DDD_N_VERSION=0.7.0 DDD_COMPILED=bogus=jetpack ' . escapeshellarg(PHP_BINARY) . ' '
+            'DDD_N_VERSION=0.9.1 DDD_COMPILED=bogus=jetpack ' . escapeshellarg(PHP_BINARY) . ' '
             . escapeshellarg(self::loader_dir() . '/cases.php') . ' 2>&1',
             $out,
             $code
@@ -151,9 +151,9 @@ final class LoaderFixturesTest extends TestCase
 
         return [
             'active_plugins' => ['fx-legacy-0_6_5/fx-legacy-0_6_5.php', 'fx-new/fx-new.php'],
-            'framework_version' => '0.7.0',
-            'registered' => ['0.6.5' => 'legacy-0_6_5', '0.7.0' => $new],
-            'winner' => ['version' => '0.7.0', 'copy' => $new],
+            'framework_version' => '0.9.1',
+            'registered' => ['0.6.5' => 'legacy-0_6_5', '0.9.1' => $new],
+            'winner' => ['version' => '0.9.1', 'copy' => $new],
             'initialized' => true,
             'unmet_minimums' => [],
             'class_origin' => $classes,
@@ -190,9 +190,9 @@ final class LoaderFixturesTest extends TestCase
     }
 
     private const SPEC = [
-        'winner_version' => '0.7.0',
+        'winner_version' => '0.9.1',
         'winner_copy' => 'new',
-        'registered' => ['0.6.5' => 'legacy-0_6_5', '0.7.0' => 'new'],
+        'registered' => ['0.6.5' => 'legacy-0_6_5', '0.9.1' => 'new'],
         'losers' => ['legacy-0_6_5'],
     ];
 
@@ -352,13 +352,13 @@ final class LoaderFixturesTest extends TestCase
 
     public function test_the_judge_checks_registered_versions_without_naming_copies(): void
     {
-        $spec = ['winner_version' => '0.7.0', 'winner_copy' => 'new', 'registered_versions' => ['0.6.5', '0.7.0']];
+        $spec = ['winner_version' => '0.9.1', 'winner_copy' => 'new', 'registered_versions' => ['0.6.5', '0.9.1']];
         [$code, $out] = self::judge(self::clean_probe(), $spec);
         $this->assertSame(0, $code, $out);
 
-        [$code, $out] = self::judge(self::clean_probe(), ['registered_versions' => ['0.7.0']] + $spec);
+        [$code, $out] = self::judge(self::clean_probe(), ['registered_versions' => ['0.9.1']] + $spec);
         $this->assertSame(1, $code, $out);
-        $this->assertStringContainsString('registered versions ["0.6.5","0.7.0"], expected ["0.7.0"]', $out);
+        $this->assertStringContainsString('registered versions ["0.6.5","0.9.1"], expected ["0.9.1"]', $out);
     }
 
     public function test_the_judge_fails_when_the_probe_printed_nothing(): void

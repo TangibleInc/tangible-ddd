@@ -1,4 +1,4 @@
-# Using tangible-ddd 0.7 in plain PHP (ddd-core on PDO)
+# Using tangible-ddd 0.9 in plain PHP (ddd-core on PDO)
 
 `tangible/ddd-core` runs in a raw-PHP application on MySQL 8 with nothing else: no framework, no WordPress, no daemon and no migrator. You bring the database connection. One call, `DurableRuntime::compose()`, turns it into a command bus, a transactional outbox, durable delivery, processes and an operator view. A drain pass that you schedule does the asynchronous work. The first half of this file is the guide. The second half is this directory's example, which is the acceptance fixture of `compose()` (register 3.3, section 8 wave 3).
 

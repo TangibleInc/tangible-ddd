@@ -688,7 +688,7 @@ and 0.6.8.
   fails visibly in Action Scheduler instead of running unlocked.
 
 Documentation: the naming rules ([DDD-N1 to DDD-N4](modeling-rules.md#naming))
-are new since 0.6.8. DDD-N1 states the accessor preference the 0.7 line
+are new since 0.6.8. DDD-N1 states the accessor preference the 0.9 line
 already follows: a bare noun (`status()`) over `get_status()` where the
 meaning is clear.
 
@@ -759,7 +759,7 @@ assertions cover its own handlers' validation and are unaffected.
 
 ## 0.6.15 (workflow handlers return a receipt)
 
-- **`IReturningCommandHandler`**, backported from the 0.7 line: a two-class
+- **`IReturningCommandHandler`**, backported from the 0.9 line: a two-class
   command handler whose `handle(ICommand $command): mixed` returns a value
   through `send()` (D11). It is the sibling of `ICommandHandler`, not a
   subtype, so existing `handle(): void` handlers are untouched. The receipt

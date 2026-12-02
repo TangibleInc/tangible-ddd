@@ -93,7 +93,7 @@ final class WinnerAutoloaderTest extends TestCase
 
     public function test_it_maps_core_wp_and_wordpress_names_to_the_winner_package_directories(): void
     {
-        $autoloader = new \Tangible_DDD_Winner_Autoloader(self::root(), '0.7.0');
+        $autoloader = new \Tangible_DDD_Winner_Autoloader(self::root(), '0.9.1');
         $root = self::root();
 
         $this->assertSame(
@@ -115,7 +115,7 @@ final class WinnerAutoloaderTest extends TestCase
 
     public function test_it_serves_the_classmapped_cli_and_self_consumer_classes(): void
     {
-        $autoloader = new \Tangible_DDD_Winner_Autoloader(self::root(), '0.7.0');
+        $autoloader = new \Tangible_DDD_Winner_Autoloader(self::root(), '0.9.1');
 
         $this->assertSame(
             self::root() . '/packages/ddd-wp/wordpress/cli/class-ddd-command.php',
@@ -137,7 +137,7 @@ final class WinnerAutoloaderTest extends TestCase
         $this->write_class($copy, 'packages/ddd-wp/src/' . str_replace('\\', '/', $short) . '.php', $core);
         $wp_file = $this->write_class($copy, 'packages/ddd-wp/wordpress/Fx/' . substr($wp, strrpos($wp, '\\') + 1) . '.php', $wp);
 
-        $autoloader = new \Tangible_DDD_Winner_Autoloader($copy, '0.7.0');
+        $autoloader = new \Tangible_DDD_Winner_Autoloader($copy, '0.9.1');
         $autoloader->load($core);
         $autoloader->load($wp);
 
@@ -153,7 +153,7 @@ final class WinnerAutoloaderTest extends TestCase
         $target = 'TangibleDDD\\Fx\\' . self::unique('Renamed');
         $legacy = 'TangibleDDD\\Fx\\' . self::unique('OldName');
         $this->write_class($copy, 'packages/ddd-core/src/Fx/' . substr($target, 15) . '.php', $target);
-        $autoloader = new \Tangible_DDD_Winner_Autoloader($copy, '0.7.0', [$legacy => $target]);
+        $autoloader = new \Tangible_DDD_Winner_Autoloader($copy, '0.9.1', [$legacy => $target]);
         $autoloader->register();
 
         try {
@@ -167,7 +167,7 @@ final class WinnerAutoloaderTest extends TestCase
     public function test_an_alias_whose_target_does_not_resolve_is_reported_not_thrown(): void
     {
         $legacy = 'TangibleDDD\\Fx\\' . self::unique('Dangling');
-        $autoloader = new \Tangible_DDD_Winner_Autoloader($this->scratch, '0.7.0', [$legacy => 'TangibleDDD\\Fx\\Nowhere']);
+        $autoloader = new \Tangible_DDD_Winner_Autoloader($this->scratch, '0.9.1', [$legacy => 'TangibleDDD\\Fx\\Nowhere']);
 
         $autoloader->load($legacy);
 
@@ -184,7 +184,7 @@ final class WinnerAutoloaderTest extends TestCase
         $file = $this->write_class($legacy, 'Application/Fx/' . substr($fqcn, strrpos($fqcn, '\\') + 1) . '.php', $fqcn);
         $this->other_copy('TangibleDDD\\', $legacy);
 
-        $autoloader = new \Tangible_DDD_Winner_Autoloader($winner, '0.7.0');
+        $autoloader = new \Tangible_DDD_Winner_Autoloader($winner, '0.9.1');
         $autoloader->load($fqcn);
 
         $this->assertFalse(class_exists($fqcn, false), 'the winner does not load another copy\'s file itself');
@@ -192,7 +192,7 @@ final class WinnerAutoloaderTest extends TestCase
         $this->assertCount(1, $findings);
         $this->assertStringContainsString($fqcn, $findings[0]['message']);
         $this->assertStringContainsString($file, $findings[0]['message']);
-        $this->assertStringContainsString('0.7.0', $findings[0]['message']);
+        $this->assertStringContainsString('0.9.1', $findings[0]['message']);
         $this->assertCount(1, $this->logged);
         $this->assertStringStartsWith('[tangible-ddd] fall-through:', $this->logged[0]);
 
@@ -202,7 +202,7 @@ final class WinnerAutoloaderTest extends TestCase
 
     public function test_a_probe_for_a_name_nobody_serves_is_silent(): void
     {
-        $autoloader = new \Tangible_DDD_Winner_Autoloader($this->scratch, '0.7.0');
+        $autoloader = new \Tangible_DDD_Winner_Autoloader($this->scratch, '0.9.1');
         $autoloader->register();
 
         try {
@@ -224,7 +224,7 @@ final class WinnerAutoloaderTest extends TestCase
         $this->write_class($winner . '/extra', substr($inside, strrpos($inside, '\\') + 1) . '.php', $inside);
         $this->other_copy('TangibleDDD\\Extra\\', $winner . '/extra');
 
-        $autoloader = new \Tangible_DDD_Winner_Autoloader($winner, '0.7.0');
+        $autoloader = new \Tangible_DDD_Winner_Autoloader($winner, '0.9.1');
         $autoloader->load($sf);
         $autoloader->load($inside);
 
@@ -236,7 +236,7 @@ final class WinnerAutoloaderTest extends TestCase
         $map = \Tangible_DDD_Winner_Autoloader::aliases_from(self::root() . '/compat/aliases.php');
         $this->assertSame([], \Tangible_DDD_Load_Diagnostics::findings('compat-map'), 'the shipped map is well-formed');
 
-        $winner = new \Tangible_DDD_Winner_Autoloader(self::root(), '0.7.0');
+        $winner = new \Tangible_DDD_Winner_Autoloader(self::root(), '0.9.1');
         foreach ($map as $legacy => $current) {
             $this->assertNull($winner->file_for($legacy), "{$legacy} is aliased, so it must not also exist as a file (R1)");
             $this->assertNotNull($winner->file_for($current), "{$legacy} => {$current}: the target ships in the distribution");
@@ -256,7 +256,7 @@ final class WinnerAutoloaderTest extends TestCase
 
     public function test_the_live_winner_is_prepended_ahead_of_composer_for_this_distribution(): void
     {
-        // tests/bootstrap.php -> vendor/autoload.php -> loader/tangible-ddd-0_7_0.php
+        // tests/bootstrap.php -> vendor/autoload.php -> loader/tangible-ddd-0_9_1.php
         // -> tangible-ddd.php, which initialises immediately outside WordPress.
         $stack = spl_autoload_functions();
         $winner_at = null;
@@ -265,7 +265,7 @@ final class WinnerAutoloaderTest extends TestCase
             if ($winner_at === null && is_array($fn) && $fn[0] instanceof \Tangible_DDD_Winner_Autoloader) {
                 $winner_at = $i;
                 $this->assertSame(realpath(self::root()), realpath($fn[0]->root()));
-                $this->assertSame('0.7.0', $fn[0]->version());
+                $this->assertSame('0.9.1', $fn[0]->version());
             }
             if ($composer_at === null && is_array($fn) && $fn[0] instanceof ClassLoader) {
                 $composer_at = $i;

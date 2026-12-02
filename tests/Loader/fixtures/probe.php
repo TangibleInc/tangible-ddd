@@ -44,7 +44,7 @@ $copy_of = static function (?string $normalized): ?string {
 
 // ── Command -> domain event -> listener round trip on the winning runtime ────
 // Runs first, so its classes count in the origin checks below. Uses only API
-// that is identical from 0.6.2 to 0.7.0 (EventsUnitOfWork, EventRouter,
+// that is identical from 0.6.2 to 0.9.1 (EventsUnitOfWork, EventRouter,
 // DomainEventsPublishMiddleware, WordPressEventDispatcher,
 // WordPressActionHandler), so it also runs when a legacy copy won.
 $round_trip = ['result' => null, 'heard' => [], 'error' => null];
@@ -201,7 +201,7 @@ foreach ($versions?->all_registered() ?? [] as $v => $path) {
     $registered[$v] = $copy_of($normalize($path));
 }
 
-// Composer "files" entries every vendored 0.7 copy runs at include time,
+// Composer "files" entries every vendored 0.9 copy runs at include time,
 // whether it wins or not: the version-unique loader entry (and the
 // tangible-ddd.php it forwards to) and the guarded assert helper (CR-SM-4).
 $non_loader_files = [];

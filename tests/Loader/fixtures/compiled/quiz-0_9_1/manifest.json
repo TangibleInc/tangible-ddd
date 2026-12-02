@@ -1,6 +1,6 @@
 {
-    "label": "quiz-0_7_0",
-    "source": "tangible-quiz-0.7.0.zip:var/container/CompiledContainer.php",
+    "label": "quiz-0_9_1",
+    "source": "tangible-quiz-0.9.1.zip:var/container/CompiledContainer.php",
     "source_sha256": "a51c922c4bdbccaa3ce4107bd36fb3bb40c844f8891eb7edc92383e3680439fd",
     "container_class": "FxCompiled\\Quiz\\CompiledContainer",
     "consumer_namespace": [
