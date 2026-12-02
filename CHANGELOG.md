@@ -6,7 +6,7 @@ All notable changes to `tangible/ddd` and the packages split out of it. One vers
 
 Prepared on `extraction/ddd-packages`. Nothing is tagged, and no package is published yet. The split mirrors come from `.github/workflows/split.yml`, which runs only by hand and pushes nothing.
 
-This entry describes the integration branch at `dfa514a`. All five waves of the extraction are merged and gated: the fixes (wave 1), the package split (wave 2), the durable contracts on three hosts (wave 3), the TXP process demands (wave 4), and the TXP process-kernel demands, the WordPress listener redelivery default and the house-style naming (wave 5). Wave-5 items are marked "(wave 5)" below.
+This entry describes the integration branch at `dfa514a`, plus the 0.6.7 to 0.6.16 releases merged in afterwards (see "Carried from 0.6.7 to 0.6.16"). All five waves of the extraction are merged and gated: the fixes (wave 1), the package split (wave 2), the durable contracts on three hosts (wave 3), the TXP process demands (wave 4), and the TXP process-kernel demands, the WordPress listener redelivery default and the house-style naming (wave 5). Wave-5 items are marked "(wave 5)" below.
 
 Guides for using 0.7 on each host:
 
@@ -32,6 +32,18 @@ The runtime that shipped as `tangible/ddd` 0.6.x is now four Composer packages i
 Every FQCN that consumers name is kept. Classes moved between directories, not between namespaces. 17 classes had a WordPress half and a portable half, and they were split so that each one's 0.6.5 constructor stays callable exactly as compiled code calls it. That includes the containers shipped inside tangible-lms 0.12.0, tangible-quiz 0.7.0 and tangible-certificates 0.3.1. Interfaces that consumers implement gained no abstract methods: `IDDDConfig`, `IOutboxRepository`, `IProcessRepository`, `IBehaviourWorkflowRepository`, `IOutboxPublisher`, `ICommandHandler`, `IQueryHandler`, `IAwaitMechanism` and the rest. Persisted and subscribed strings are unchanged: hook names, Action Scheduler groups and argument keys, option and table names, stored status values, and envelope keys.
 
 The release artifact of `tangible/ddd` contains none of `tests/`, `docs/`, `tools/`, `examples/`, `packages/ddd-symfony/`, `packages/ddd-conformance/` or any package `tests/`. `tests/Compat/release-artifact.sh` checks this on `git archive`.
+
+### Carried from 0.6.7 to 0.6.16
+
+0.7 contains every 0.6 release up to 0.6.16, merged release by release. What each one changed is in [docs/migration-0.2-to-0.3.md](docs/migration-0.2-to-0.3.md); this lists only where 0.7 differs from the 0.6 release.
+
+- **Typed lists (0.6.7), `IncorrectUsage` (0.6.12), captured intents (0.6.13, 0.6.14) and workflow receipts (0.6.15)** live in `packages/ddd-core`, so the Symfony and plain-PHP hosts have them too.
+- **Captured intents in the audit row.** The record travels through the audit port: `AuditClose` has an optional trailing `$intents`. The WordPress sink writes it to `command_audit.intents`. The Symfony and plain-PHP hosts have no column for it yet and drop it.
+- **A failing audit write.** On 0.6 the exception surfaced from the command. On 0.7 a failing audit sink is logged and signalled and never changes the command's outcome; the act's captured intents are forgotten either way.
+- **Settle (0.6.10, 0.6.11)** runs the relay tick the recurring outbox action runs (`WpRelayTick`), so it also re-projects wakeups, restores lost redeliveries and scans for stranded processes.
+- **Feature gates read the schema version (0.6.16).** `TangibleDDD\WordPress\TABLES_INSTALLED_ACTION` now fires after the schema version is written, not after `install_tables()`, because the gates open on the version. `table_reachable()` is kept for callers that still name it; the framework no longer calls it.
+- **The Composer download** ships `docs/agents.md`, `docs/modeling-rules.md` and `.claude/skills/tangible-ddd/SKILL.md`, as since 0.6.8, and nothing else under `docs/` or `.claude/`.
+- **Bare `\LogicException` throws.** 0.6.12 removed them from the 0.6 code. The code written for 0.7 still has 29; `IncorrectUsageTest` lists them as a ceiling. Whether they become `IncorrectUsage` is undecided.
 
 ### Fixed
 

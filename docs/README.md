@@ -51,7 +51,7 @@ Three places explain *why*, and each kind of reason has one home:
 | Document | Status |
 | --- | --- |
 | [TraceContext and correlation spec](0.3-trace-context.md) | Implemented beginning in 0.3 and subsequently evolved; appendices include shelved ideas |
-| [Dashboard v1 build outline](dashboard/BUILD-OUTLINE.md) | Build plan for the dashboard now under `ddd-wordpress/Admin/Dashboard` |
+| [Dashboard v1 build outline](dashboard/BUILD-OUTLINE.md) | Build plan for the dashboard now under `packages/ddd-wp/wordpress/Admin/Dashboard` |
 | [DDD Drill inspector plan](ddd-drill-inspector-dashboard-plan.md) | Early dashboard direction |
 | [Framework issues from consumer review](framework-issues-from-consumer-review.md) | Audit that drove later releases |
 | [Integration event evolution](integration-event-evolution.md) | 0.1-to-0.2 architecture handoff |
