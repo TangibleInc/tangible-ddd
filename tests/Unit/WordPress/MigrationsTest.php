@@ -44,28 +44,33 @@ class MigrationsTest extends TestCase {
     $this->assertSame([], ddd_pending_migrations(3, 2));
   }
 
-  public function test_current_schema_version_is_10(): void {
+  public function test_current_schema_version_is_11(): void {
     // Regression guard for the v3-fast-path bug lineage: bumping the schema
-    // (v8 = 0.6.13's command_audit.intents, v9 = the wave-3 durable
-    // contracts, v10 = the wave-5 parked-fact column) must move this
+    // (v8 = 0.6.13's command_audit.intents, v9 = 0.6.16's, v10 = the wave-3 durable
+    // contracts, v11 = the wave-5 parked-fact column) must move this
     // constant, or consumers' fast-paths treat themselves as current and
     // never create the tables.
-    $this->assertSame(10, DDD_SCHEMA_VERSION);
+    $this->assertSame(11, DDD_SCHEMA_VERSION);
   }
 
-  public function test_a_0_6_6_consumer_runs_8_9_10_in_order_and_each_has_an_entry(): void {
+  public function test_a_0_6_6_consumer_runs_8_to_11_in_order_and_each_has_an_entry(): void {
     $migrations = ddd_explicit_migrations();
     $pending = ddd_pending_migrations(7, DDD_SCHEMA_VERSION);
-    $this->assertSame([8, 9, 10], $pending);
+    $this->assertSame([8, 9, 10, 11], $pending);
     foreach ($pending as $version) {
       $this->assertArrayHasKey($version, $migrations, "v$version must have an explicit entry: consumers at v7 skip dbDelta on the fast path.");
     }
   }
 
-  public function test_a_0_6_13_consumer_runs_9_and_10_only(): void {
-    // 0.6.13 stores schema 8 (command_audit.intents). Durable contracts must
-    // sit above 8, or a 0.6.13 site would skip their tables and backfills.
-    $this->assertSame([9, 10], ddd_pending_migrations(8, DDD_SCHEMA_VERSION));
+  public function test_a_0_6_13_consumer_runs_9_10_and_11(): void {
+    // 0.6.13 stores schema 8 (command_audit.intents).
+    $this->assertSame([9, 10, 11], ddd_pending_migrations(8, DDD_SCHEMA_VERSION));
+  }
+
+  public function test_a_0_6_16_consumer_runs_10_and_11_only(): void {
+    // 0.6.16 stores schema 9 (autoloaded options). Durable contracts must
+    // sit above 9, or a 0.6.16 site would skip their tables and backfills.
+    $this->assertSame([10, 11], ddd_pending_migrations(9, DDD_SCHEMA_VERSION));
   }
 
   public function test_v8_migration_adds_intents_after_environment_on_command_audit(): void {
@@ -88,16 +93,16 @@ class MigrationsTest extends TestCase {
     $this->assertSame([], $spy->queries);
   }
 
-  public function test_v9_migration_runs_the_durable_contracts(): void {
+  public function test_v10_migration_runs_the_durable_contracts(): void {
     $migrations = ddd_explicit_migrations();
-    $this->assertArrayHasKey(9, $migrations, 'consumers already at v8 skip dbDelta on the fast path — the explicit entry creates the v9 tables, columns and backfills for them.');
-    $this->assertTrue(function_exists('TangibleDDD\\WordPress\\ddd_migrate_v9'));
+    $this->assertArrayHasKey(10, $migrations, 'consumers already at v9 skip dbDelta on the fast path — the explicit entry creates the v10 tables, columns and backfills for them.');
+    $this->assertTrue(function_exists('TangibleDDD\\WordPress\\ddd_migrate_v10'));
   }
 
-  public function test_v10_migration_adds_the_fact_column_after_args_on_ddd_wakeups(): void {
+  public function test_v11_migration_adds_the_fact_column_after_args_on_ddd_wakeups(): void {
     $spy = $this->spyWpdb(column_exists: false);
 
-    ddd_explicit_migrations()[10](new FakeDDDConfig());
+    ddd_explicit_migrations()[11](new FakeDDDConfig());
 
     $this->assertCount(1, $spy->queries);
     $this->assertStringContainsString('wp_test_ddd_wakeups', $spy->queries[0]);
@@ -105,9 +110,9 @@ class MigrationsTest extends TestCase {
     $this->assertStringContainsString('AFTER `args`', $spy->queries[0]);
   }
 
-  // R5 for v9 (every added column nullable or defaulted) is checked on the
+  // R5 for v10 (every added column nullable or defaulted) is checked on the
   // migrated MySQL schema itself: tests/Integration/V8/SchemaV8MigrationTest
-  // test_every_column_v9_adds_to_a_0_6_table_is_nullable_or_defaulted.
+  // test_every_column_v10_adds_to_a_0_6_table_is_nullable_or_defaulted.
 
   /** A wpdb that answers the information_schema probe and records every query. */
   private function spyWpdb(bool $column_exists): \wpdb {

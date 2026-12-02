@@ -23,7 +23,7 @@ use TangibleDDD\WordPress\Adapter\WpStrandedRepairs;
  * stranded `running` row `resume-stranded` / `fail-stranded`, and
  * WpStrandedRepairs (behind `wp ddd ops --resume-stranded=<id>` /
  * `--fail-stranded=<id>`) dispatches core's ResumeStrandedProcess /
- * FailStrandedProcess on the v9 ports.
+ * FailStrandedProcess on the v10 ports.
  */
 final class WpStrandedRepairV8Test extends V8TestCase {
 

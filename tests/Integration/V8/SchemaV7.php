@@ -18,7 +18,7 @@ use function TangibleDDD\WordPress\install_touches_table;
  * outbox, DLQ and long_processes DDL verbatim from v0.6.6
  * `ddd-wordpress/tables.php`, the other tables as v7 left them (current DDL,
  * minus v8's command_audit.intents), and the installed-version option at 7.
- * No v8, v9 or v10 table or column exists.
+ * No v8, v10 or v11 table or column exists.
  */
 final class SchemaV7 {
 
