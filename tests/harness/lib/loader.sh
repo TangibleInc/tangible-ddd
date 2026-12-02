@@ -84,7 +84,7 @@ loader_bump_copy() {
 
 # loader_plugin <plugin label> <copy label> <version> [include-time php] [composer|jetpack]
 # A jetpack plugin requires automattic/jetpack-autoloader (the version LMS
-# 0.12.0 and quiz 0.9.1 ship) and loads vendor/autoload_packages.php.
+# 0.12.0 and quiz 0.9.2 ship) and loads vendor/autoload_packages.php.
 loader_plugin() {
   local label="$1" copy="$H_WORK/copies/$2" version="$3" include_time="${4:-}" kind="${5:-composer}" plugin="$H_WORK/plugins/fx-$1"
   local extra_require="" extra_config="" autoload=autoload.php
@@ -191,7 +191,7 @@ loader_main() {
   # containers (tests/Loader/fixtures/compiled), each in a plugin bundling
   # the legacy copy the way its zip does.
   local fixture kind
-  for fixture in lms-0_12_0=jetpack quiz-0_9_1=jetpack certificates-0_3_1=composer; do
+  for fixture in lms-0_12_0=jetpack quiz-0_9_2=jetpack certificates-0_3_1=composer; do
     kind="${fixture#*=}" fixture="${fixture%%=*}"
     [ -f "$loader_dir/fixtures/compiled/$fixture/manifest.json" ] || die "no compiled-container fixture $fixture"
     loader_plugin "cc-$fixture" "$compiled_copy" "$compiled_version" \

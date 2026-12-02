@@ -2,9 +2,9 @@
 
 All notable changes to `tangible/ddd` and the packages split out of it. One version line covers every package.
 
-## 0.9.1 (2026-12-02)
+## 0.9.2 (2026-12-02)
 
-The first release of the package split. It was developed as 0.7.0 on the `future` branch (called `extraction/ddd-packages` until 2026-12-02) and renamed to 0.9.1 at release; there is no 0.7.x, 0.8.x or 0.9.0 release, and the extraction records under `docs/extraction/` still call it 0.7. Released as `tangible/ddd` for WordPress. The split mirrors (`tangible/ddd-core`, `tangible/ddd-symfony`) are not published yet; they come from `.github/workflows/split.yml`, which runs only by hand and pushes nothing.
+The first release of the package split. It was developed as 0.7.0 on the `future` branch (called `extraction/ddd-packages` until 2026-12-02) and renamed to 0.9.2 at release; there is no 0.7.x, 0.8.x, 0.9.0 or 0.9.1 release (a `v0.9.1` tag was pushed to the wrong commit on 2026-12-02 and withdrawn within minutes; the number is not reused), and the extraction records under `docs/extraction/` still call it 0.7. Released as `tangible/ddd` for WordPress. The split mirrors (`tangible/ddd-core`, `tangible/ddd-symfony`) are not published yet; they come from `.github/workflows/split.yml`, which runs only by hand and pushes nothing.
 
 This entry describes the integration branch at `dfa514a`, plus the 0.6.7 to 0.6.16 releases merged in afterwards (see "Carried from 0.6.7 to 0.6.16"). All five waves of the extraction are merged and gated: the fixes (wave 1), the package split (wave 2), the durable contracts on three hosts (wave 3), the TXP process demands (wave 4), and the TXP process-kernel demands, the WordPress listener redelivery default and the house-style naming (wave 5). Wave-5 items are marked "(wave 5)" below.
 
@@ -29,7 +29,7 @@ The runtime that shipped as `tangible/ddd` 0.6.x is now four Composer packages i
 
 `tangible/ddd-conformance` is the shared scenario suite: 53 scenario ids, run on in-memory, pdo (MySQL 8), wp (WordPress + MySQL 8) and sf (Postgres 16). It is for development only and never ships.
 
-Every FQCN that consumers name is kept. Classes moved between directories, not between namespaces. 17 classes had a WordPress half and a portable half, and they were split so that each one's 0.6.5 constructor stays callable exactly as compiled code calls it. That includes the containers shipped inside tangible-lms 0.12.0, tangible-quiz 0.9.1 and tangible-certificates 0.3.1. Interfaces that consumers implement gained no abstract methods: `IDDDConfig`, `IOutboxRepository`, `IProcessRepository`, `IBehaviourWorkflowRepository`, `IOutboxPublisher`, `ICommandHandler`, `IQueryHandler`, `IAwaitMechanism` and the rest. Persisted and subscribed strings are unchanged: hook names, Action Scheduler groups and argument keys, option and table names, stored status values, and envelope keys.
+Every FQCN that consumers name is kept. Classes moved between directories, not between namespaces. 17 classes had a WordPress half and a portable half, and they were split so that each one's 0.6.5 constructor stays callable exactly as compiled code calls it. That includes the containers shipped inside tangible-lms 0.12.0, tangible-quiz 0.9.2 and tangible-certificates 0.3.1. Interfaces that consumers implement gained no abstract methods: `IDDDConfig`, `IOutboxRepository`, `IProcessRepository`, `IBehaviourWorkflowRepository`, `IOutboxPublisher`, `ICommandHandler`, `IQueryHandler`, `IAwaitMechanism` and the rest. Persisted and subscribed strings are unchanged: hook names, Action Scheduler groups and argument keys, option and table names, stored status values, and envelope keys.
 
 The release artifact of `tangible/ddd` contains none of `tests/`, `docs/`, `tools/`, `examples/`, `packages/ddd-symfony/`, `packages/ddd-conformance/` or any package `tests/`. `tests/Compat/release-artifact.sh` checks this on `git archive`.
 
@@ -71,7 +71,7 @@ These three 0.6.x bugs are fixed here. The same fixes, in a form that needs no s
 
 - PHP 8.2 is the floor in the manifests and in the plugin header. Symfony 7.4 already required it.
 - `symfony/yaml` is now a `require`, not a `require-dev`. Without it the self-consumer silently disappeared. `psr/log` (`^1|^2|^3`) is required as well, because runtime loggers are PSR-3.
-- The loader runs through a version-unique Composer `files` entry, `loader/tangible-ddd-0_9_1.php`. Composer's cross-vendor dedup can therefore no longer hide a newer copy behind an older one, and newest-wins holds whichever plugin's autoloader runs first. The winner's autoloader serves every `TangibleDDD\` class from its own `packages/ddd-core` and `packages/ddd-wp`, and consults the `compat/` map. It reports these cases instead of hiding them:
+- The loader runs through a version-unique Composer `files` entry, `loader/tangible-ddd-0_9_2.php`. Composer's cross-vendor dedup can therefore no longer hide a newer copy behind an older one, and newest-wins holds whichever plugin's autoloader runs first. The winner's autoloader serves every `TangibleDDD\` class from its own `packages/ddd-core` and `packages/ddd-wp`, and consults the `compat/` map. It reports these cases instead of hiding them:
   - a fall-through to another copy;
   - a class an older copy loaded before the winner booted (a mixed load);
   - a 0.2.x copy on the site, raised as `TANGIBLE_DDD_UNSUPPORTED_VERSION` under `WP_DEBUG` and logged otherwise.
@@ -161,10 +161,10 @@ The 0.6 API keeps its names: `get_id()`, `get_event_class()`, `get_command()`, `
 
 ### Supported combinations
 
-- WordPress with `tangible/ddd` 0.9.1: supported in each of these setups. The newest copy wins and every `TangibleDDD\` class loads from it, including next to plugins that use the Jetpack Autoloader.
-  - 0.9.1 alone;
+- WordPress with `tangible/ddd` 0.9.2: supported in each of these setups. The newest copy wins and every `TangibleDDD\` class loads from it, including next to plugins that use the Jetpack Autoloader.
+  - 0.9.2 alone;
   - beside any 0.6.2 to 0.6.7 copy, in either load order;
-  - beside the same 0.9.1 in another plugin;
+  - beside the same 0.9.2 in another plugin;
   - with `tangible-ddd` activated as a plugin.
 - MySQL 8 and Postgres 16 are claimed. MariaDB 11.4 is tested for the WordPress path (`wp-integration` and `conformance-wp` in the full gate). MariaDB is not claimed for `TangibleDDD\Defaults\Pdo`.
 - Fixed before release: on MariaDB, appending a unique integration event through `WpdbOutboxStore` failed with a SQL syntax error (`CAST(… AS JSON)` is MySQL-only). The store now compares payloads with `JSON_EQUALS()` on MariaDB, which needs MariaDB 10.7 or newer.
@@ -193,7 +193,7 @@ The 0.6 API keeps its names: `get_id()`, `get_event_class()`, `get_command()`, `
 
 ### Migrating a Symfony app or a plain-PHP host from a pre-release build
 
-Nothing was released before 0.9.1, so this only concerns apps that tracked the integration branch while it was called 0.7.0, such as TXP.
+Nothing was released before 0.9.2, so this only concerns apps that tracked the integration branch while it was called 0.7.0, such as TXP.
 
 1. **Apply the new schema files.** ddd-symfony: `bin/console ddd:schema:dump --since=009` prints `010_delivery_notes.sql` and `011_effect_states_and_facts.sql`. Without 011 the effect journal fails on `recorded_at`. Plain PHP: apply `packages/ddd-core/schema/mysql8/010_effect_recorded.sql` and `011_job_facts.sql`. `SchemaCheck` names any table that is missing. Effect entries stored before the new schema have no recorded mark, so they list as unrecorded in the `effect` layer once they are older than 300 s.
 2. **Check `catch (\RuntimeException)` around saves.** `PersistenceConflict` is a `ConflictException` now and no longer a `\RuntimeException` (L10).

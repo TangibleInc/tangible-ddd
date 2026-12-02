@@ -1,5 +1,5 @@
 <?php
-// Stubs of the tangible-quiz-0.9.1.zip classes the kept factories construct (generated;
+// Stubs of the tangible-quiz-0.9.2.zip classes the kept factories construct (generated;
 // see tests/Loader/bin/extract-compiled-container.php).
 
 namespace FxCompiled\Quiz\Consumer\Application\Middleware {

@@ -7,7 +7,7 @@
 
 // Include-time: the consumer's Composer autoloader runs tangible/ddd's
 // "files" entry (tangible-ddd.php up to 0.6.x, loader/tangible-ddd-<slug>.php
-// from 0.9.1), unless Composer's cross-vendor dedup has already seen that
+// from 0.9.2), unless Composer's cross-vendor dedup has already seen that
 // file identifier (B1). A Jetpack-autoloaded fixture (LMS, quiz) requires
 // vendor/autoload_packages.php instead, as those plugins do (report D F13).
 $GLOBALS['fx_loader_trace'][] = ['event' => 'include', 'plugin' => '__LABEL__'];
