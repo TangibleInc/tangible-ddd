@@ -45,7 +45,7 @@ class ReleaseArtifactTest extends TestCase
             'packages/ddd-core', 'packages/ddd-core/src', 'packages/ddd-core/composer.json',
             'packages/ddd-wp', 'packages/ddd-wp/src', 'packages/ddd-wp/wordpress',
             'packages/ddd-wp/composer.json',
-            'loader', 'loader/tangible-ddd-0_9_1.php', 'loader/winner-autoloader.php',
+            'loader', 'loader/tangible-ddd-0_9_2.php', 'loader/winner-autoloader.php',
             'loader/load-diagnostics.php', 'compat', 'compat/aliases.php',
             'docs', 'docs/agents.md', 'docs/modeling-rules.md',
             '.claude', '.claude/skills', '.claude/skills/tangible-ddd',

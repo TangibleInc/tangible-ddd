@@ -3,7 +3,7 @@
 This index separates current operating contracts from the design records that
 produced them.
 
-- **CURRENT** describes supported behavior in this source tree: 0.9.1 (developed as 0.7.0; the package split and waves 1-5 of the extraction; see the [CHANGELOG](../CHANGELOG.md)). Documents written for 0.6.x are marked where they differ, and the 0.9 guides below supersede them for the runtime they cover.
+- **CURRENT** describes supported behavior in this source tree: 0.9.2 (developed as 0.7.0; the package split and waves 1-5 of the extraction; see the [CHANGELOG](../CHANGELOG.md)). Documents written for 0.6.x are marked where they differ, and the 0.9 guides below supersede them for the runtime they cover.
 - **HISTORICAL** preserves an audit, migration handoff, build plan, or earlier
   specification. It may contain removed API names and must not be used as a
   copy-and-paste guide.
@@ -27,7 +27,7 @@ Three places explain *why*, and each kind of reason has one home:
 | Document | Purpose |
 | --- | --- |
 | [Package README](../README.md) | Requirements, runtime model, capabilities, storage, and quick start; "Using tangible-ddd 0.9" on WordPress |
-| [CHANGELOG](../CHANGELOG.md) | The 0.9.1 entry: the package split, fixes, behaviour changes, new APIs and the migration steps |
+| [CHANGELOG](../CHANGELOG.md) | The 0.9.2 entry: the package split, fixes, behaviour changes, new APIs and the migration steps |
 | [Using 0.9 on Symfony](../examples/symfony/README.md) | Installing and configuring `TangibleDddBundle` (ddd-symfony) on Postgres 16 |
 | [Using 0.9 on plain PHP](../examples/plain-php-durable/README.md) | The PDO default over a connection the host owns (MySQL 8) |
 | [Rollback runbook](runbooks/rollback.md) | Rolling a WordPress site back from 0.9 to 0.6.x |

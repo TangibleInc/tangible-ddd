@@ -11,7 +11,7 @@ From 0.9 it ships as four packages in this repository:
 | `tangible/ddd-symfony` | Symfony 7.4 on Postgres 16. Guide: [examples/symfony/README.md](examples/symfony/README.md) |
 | `tangible/ddd-conformance` | The shared scenario suite (development only) |
 
-0.9.1 is prepared and not released. See [CHANGELOG.md](CHANGELOG.md) for what changed since 0.6.x and how to migrate. Rolling a site back to 0.6.x is covered by [docs/runbooks/rollback.md](docs/runbooks/rollback.md).
+0.9.2 is the first release of this layout. See [CHANGELOG.md](CHANGELOG.md) for what changed since 0.6.x and how to migrate. Rolling a site back to 0.6.x is covered by [docs/runbooks/rollback.md](docs/runbooks/rollback.md).
 
 For unpublished Symfony packages, follow the [consumer installation guide](examples/symfony/README.md#1-install):
 Composer path repositories need a checkout, so the application's install/update
@@ -318,7 +318,7 @@ every red step.
 
 ## Documentation
 
-- [CHANGELOG.md](CHANGELOG.md): 0.9.1 changes, migration from 0.6.x
+- [CHANGELOG.md](CHANGELOG.md): 0.9.2 changes, migration from 0.6.x
 - [Rollback runbook](docs/runbooks/rollback.md)
 - [Symfony guide](examples/symfony/README.md) and [plain-PHP guide](examples/plain-php-durable/README.md)
 - [Documentation map](docs/README.md)

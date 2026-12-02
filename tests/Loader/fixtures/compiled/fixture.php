@@ -3,7 +3,7 @@
  * Include-time half of a load.compiled-containers fixture plugin (register
  * 7.2; report D F5). The plugin bundles tangible/ddd 0.6.5 like the shipped
  * zip, and before including this sets $fx_cc_label to one of the
- * directories next to this file (lms-0_12_0, quiz-0_9_1, certificates-0_3_1).
+ * directories next to this file (lms-0_12_0, quiz-0_9_2, certificates-0_3_1).
  *
  * Nothing TangibleDDD is touched here: the fixture's classes are declared
  * lazily through an autoloader for FxCompiled\, the way a shipped plugin
