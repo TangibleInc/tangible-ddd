@@ -36,19 +36,23 @@ use TangibleDDD\Infra\IDDDConfig;
  *  - 7: behaviour_workflows_meta side table; JSON meta column write-dead,
  *       existing values pivoted into rows
  *  - 8: command_audit gains intents (as released in 0.6.13, captured intents)
- *  - 9: durable contracts (register section 8 wave 3, additive only, R5):
+ *  - 9: no table change; the schema version and outbox pause options become
+ *       autoloaded, so the version gate costs no query per request (as
+ *       released in 0.6.16)
+ *  - 10: durable contracts (register section 8 wave 3, additive only, R5):
  *       ddd_wakeups, ddd_delivery_ledger, ddd_relay_pauses; outbox
  *       claim_token; long_processes version, ignition_key (UNIQUE with
  *       process_class) and quarantine_reason; ignition keys and wakeup
- *       intents backfilled (ddd_migrate_v9)
- *  - 10: wave 5 (additive only, R5): ddd_wakeups.fact, the fact a parked
+ *       intents backfilled (ddd_migrate_v10)
+ *  - 11: wave 5 (additive only, R5): ddd_wakeups.fact, the fact a parked
  *       resume carries (AW2, ICarriesFacts)
  *
- * Durable contracts were developed as v8/v9 and renumbered to v9/v10 because
- * 0.6.13 shipped its own v8: a 0.6.13 site stores 8 and skips every entry
- * up to 8, so the durable-contracts backfills must sit above it.
+ * Durable contracts were developed as v8/v9, renumbered to v9/v10 when 0.6.13
+ * shipped its own v8, and to v10/v11 when 0.6.16 shipped its own v9: a 0.6.16
+ * site stores 9 and skips every entry up to 9, so the durable-contracts
+ * backfills must sit above it.
  */
-const DDD_SCHEMA_VERSION = 10;
+const DDD_SCHEMA_VERSION = 11;
 
 /**
  * Fired by ddd_maybe_migrate() right after it installed (or healed) a
@@ -67,10 +71,20 @@ function ddd_schema_installed(IDDDConfig $config): int {
 }
 
 /**
- * Whether this consumer's tables are at least at $version. The v9 adapters
- * (fenced outbox claim, intent table, ledger, version-fenced process store)
- * are wired only for consumers whose migration has run; until then the
- * 0.6-schema paths stay in use.
+ * Whether this consumer's installed schema has reached $version.
+ *
+ * The framework's feature gates (outbox, processes, command audit, audit
+ * intents) ask this instead of probing tables: the migration creates every
+ * framework table together and records the version only after it has run,
+ * so the version says everything a probe would. The option is autoloaded
+ * (schema v9), so this is a lookup in memory, not a query. Not cached here:
+ * get_option() already caches, and a long-lived worker must see a migration
+ * that its own init ran.
+ *
+ * The v10 adapters (fenced outbox claim, intent table, ledger,
+ * version-fenced process store) are gated the same way: they are wired only
+ * for consumers whose migration has run; until then the 0.6-schema paths
+ * stay in use.
  */
 function ddd_schema_at_least(IDDDConfig $config, int $version): bool {
   return ddd_schema_installed($config) >= $version;
@@ -193,25 +207,35 @@ function ddd_explicit_migrations(): array {
       ddd_add_column_if_missing($config->table('command_audit'), 'intents', 'JSON NULL', 'environment');
     },
 
-    // v9 — durable contracts (wave 3). Additive only (R5); see ddd_migrate_v9().
+    // v9 — no table change, exactly as 0.6.16 ships it. Options written with
+    // autoload off keep it off until something sets it explicitly;
+    // update_option() only touches the flag when the value changes. The
+    // version option flips when ddd_maybe_migrate() writes the new version
+    // over the old; the pause option is flipped here (a no-op if it was never
+    // written). A 0.6.16 site arrives here at v9 already.
     9 => static function (IDDDConfig $config): void {
-      ddd_migrate_v9($config);
+      wp_set_option_autoload($config->option('outbox_pauses'), true);
     },
 
-    // v10 — the parked-fact column on ddd_wakeups (wave 5, AW2). Additive and
-    // nullable: a 0.6 winner never reads the table, a v9 build ignores it.
+    // v10 — durable contracts (wave 3). Additive only (R5); see ddd_migrate_v10().
     10 => static function (IDDDConfig $config): void {
+      ddd_migrate_v10($config);
+    },
+
+    // v11 — the parked-fact column on ddd_wakeups (wave 5, AW2). Additive and
+    // nullable: a 0.6 winner never reads the table, a v10 build ignores it.
+    11 => static function (IDDDConfig $config): void {
       ddd_add_column_if_missing($config->table('ddd_wakeups'), 'fact', 'LONGTEXT NULL', 'args');
     },
   ];
 }
 
 /**
- * Schema v9, durable contracts (register section 8 wave 3, 3.4-3.8, 5.3;
+ * Schema v10, durable contracts (register section 8 wave 3, 3.4-3.8, 5.3;
  * rulings on statuses and rollback; called "v8" in the wave 3 records, before
- * the renumbering above). Additive only: new tables, nullable or defaulted columns,
+ * the renumberings above). Additive only: new tables, nullable or defaulted columns,
  * one UNIQUE key over a column that starts NULL. Nothing is renamed,
- * narrowed or deleted, so a 0.6 winner keeps running on the v9 tables after
+ * narrowed or deleted, so a 0.6 winner keeps running on the v10 tables after
  * a rollback (it tolerates installed > DDD_SCHEMA_VERSION, B18).
  *
  * 1. Tables ddd_wakeups, ddd_delivery_ledger, ddd_relay_pauses (dbDelta).
@@ -225,12 +249,12 @@ function ddd_explicit_migrations(): array {
  *    legacy hooks (ddd_backfill_wakeup_intents), so a `scheduled` row left
  *    by 0.6 is not stranded and its queued action is the intent's projection.
  *
- * The report is stored in the `{prefix}_ddd_v9_migration_report` option and
+ * The report is stored in the `{prefix}_ddd_v10_migration_report` option and
  * duplicates are logged. Idempotent: safe to run again.
  *
  * @return array{ignition_backfilled: int, ignition_skipped: int, ignition_duplicates: list<array{process_class: string, event_id: string, kept: int, duplicate: int}>, wakeups_backfilled: int}
  */
-function ddd_migrate_v9(IDDDConfig $config): array {
+function ddd_migrate_v10(IDDDConfig $config): array {
   if (!function_exists('dbDelta')) {
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
   }
@@ -238,8 +262,8 @@ function ddd_migrate_v9(IDDDConfig $config): array {
   install_wakeups_table($config);
   install_delivery_ledger_table($config);
   install_relay_pauses_table($config);
-  // The ledger is new in v9; the explicit add heals a ledger created by an
-  // earlier v9 build before the column existed.
+  // The ledger is new in v10; the explicit add heals a ledger created by an
+  // earlier v10 build before the column existed.
   ddd_add_column_if_missing($config->table('ddd_delivery_ledger'), 'redelivery', 'LONGTEXT NULL', 'last_error');
 
   $outbox = $config->table('integration_outbox');
@@ -262,11 +286,11 @@ function ddd_migrate_v9(IDDDConfig $config): array {
 
   foreach ($report['ignition_duplicates'] as $dup) {
     error_log(sprintf(
-      '[%s-ddd] schema v9: process #%d is a duplicate ignition of %s by event %s (kept #%d); left without ignition_key, not deleted',
+      '[%s-ddd] schema v10: process #%d is a duplicate ignition of %s by event %s (kept #%d); left without ignition_key, not deleted',
       $config->prefix(), $dup['duplicate'], $dup['process_class'], $dup['event_id'], $dup['kept']
     ));
   }
-  update_option($config->option('ddd_v9_migration_report'), $report, false);
+  update_option($config->option('ddd_v10_migration_report'), $report, false);
 
   return $report;
 }
@@ -350,7 +374,7 @@ function ddd_backfill_ignition_keys(IDDDConfig $config): array {
 
       if ($updated === false) {
         if (!\TangibleDDD\WordPress\Adapter\WpSchema::is_duplicate_key($wpdb)) {
-          throw new \RuntimeException(sprintf('Schema v9 ignition_key backfill of process #%d failed: %s', $last, (string) $wpdb->last_error));
+          throw new \RuntimeException(sprintf('Schema v10 ignition_key backfill of process #%d failed: %s', $last, (string) $wpdb->last_error));
         }
         // A new ignition took the key between the check and the update.
         $winner = (int) $wpdb->get_var($wpdb->prepare(
@@ -469,7 +493,7 @@ function ddd_add_unique_index_if_missing(string $table, string $index, string $c
   $wpdb->query("ALTER TABLE `{$table}` ADD UNIQUE KEY `{$index}` ({$columns})");
   $error = (string) $wpdb->last_error;
 
-  // A UNIQUE key is a correctness gate (the v9 ignition dedup), not an
+  // A UNIQUE key is a correctness gate (the v10 ignition dedup), not an
   // optimisation: verify it, and fail the migration (the schema version is
   // not bumped) when it is missing.
   $created = (int) $wpdb->get_var($wpdb->prepare(
@@ -484,19 +508,26 @@ function ddd_add_unique_index_if_missing(string $table, string $index, string $c
 }
 
 /**
+ * Whether $table has $column, read from information_schema. Uncached.
+ */
+function ddd_column_exists(string $table, string $column): bool {
+  global $wpdb;
+
+  return (int) $wpdb->get_var($wpdb->prepare(
+    'SELECT COUNT(*) FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s',
+    $table,
+    $column
+  )) > 0;
+}
+
+/**
  * Add a column only if it is absent. Idempotent.
  */
 function ddd_add_column_if_missing(string $table, string $column, string $definition, ?string $after = null): void {
   global $wpdb;
 
-  $exists = (int) $wpdb->get_var($wpdb->prepare(
-    'SELECT COUNT(*) FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s',
-    $table,
-    $column
-  ));
-
-  if ($exists > 0) {
+  if( ddd_column_exists($table, $column) ) {
     return;
   }
 
@@ -527,14 +558,18 @@ function ddd_add_index_if_missing(string $table, string $index, string $columns)
 
 /**
  * Run pending migrations for one consumer, if any. Version-gated: bails fast
- * when already current and tables exist, so it is cheap on every admin_init.
+ * when already current, so it is cheap on every init.
+ *
+ * The version is trusted: tables are not probed. A site whose tables were
+ * lost while its options survived (a partial restore or site copy) recovers
+ * by deleting the version option, which re-runs the whole migration on the
+ * next request; every step is idempotent.
  */
 function ddd_maybe_migrate(IDDDConfig $config): void {
   $key = ddd_schema_version_key($config);
   $installed = (int) get_option($key, 0);
 
-  // Fast path: up to date and tables present.
-  if ($installed >= DDD_SCHEMA_VERSION && outbox_enabled($config)) {
+  if ($installed >= DDD_SCHEMA_VERSION) {
     return;
   }
 
@@ -553,14 +588,9 @@ function ddd_maybe_migrate(IDDDConfig $config): void {
 
   // 1. dbDelta: create fresh + heal additive changes from the canonical schema.
   install_tables($config);
-  // The feature gates (outbox_enabled(), processes_enabled()) may have
-  // probed the tables absent earlier in this request: forget that, and let
-  // register_hooks() wire what it skipped (a fresh database's first request).
-  \TangibleDDD\WordPress\Adapter\WpSchema::forget_tables();
-  do_action(TABLES_INSTALLED_ACTION, $config);
 
   // 2. explicit migrations for the hard cases, in version order. A failed
-  // one leaves the installed version where it was (the v9 adapters stay
+  // one leaves the installed version where it was (the v10 adapters stay
   // off, the 0.6 paths keep working) and is retried on the next trigger;
   // it is logged and recorded, never fatal to the request.
   $migrations = ddd_explicit_migrations();
@@ -579,7 +609,11 @@ function ddd_maybe_migrate(IDDDConfig $config): void {
     }
   }
 
-  update_option($key, DDD_SCHEMA_VERSION, false);
+  update_option($key, DDD_SCHEMA_VERSION, true);
+  // The feature gates (outbox_enabled(), processes_enabled()) read the
+  // version just written: let register_hooks() wire what it skipped while
+  // they were closed (a fresh database's first request).
+  do_action(TABLES_INSTALLED_ACTION, $config);
   delete_option($config->option('ddd_migration_error'));
   if ($retryAt !== 0) {
     delete_option($retryKey);

@@ -249,8 +249,8 @@ class DDD_Command {
         \WP_CLI::error( '--abandon needs --consumer=<prefix>.' );
       }
       [ $handle ] = $this->selected_consumers( $assoc_args );
-      if ( ! \TangibleDDD\WordPress\Adapter\WpSchema::is_v9( $handle->config() ) ) {
-        \WP_CLI::error( "Consumer '{$handle->prefix()}' has no delivery ledger (schema v9 not installed)." );
+      if ( ! \TangibleDDD\WordPress\Adapter\WpSchema::is_v10( $handle->config() ) ) {
+        \WP_CLI::error( "Consumer '{$handle->prefix()}' has no delivery ledger (schema v10 not installed)." );
       }
       $key = (string) $assoc_args['abandon'];
       $at = strrpos( $key, '@' ); // subscriber ids may contain '@', event ids never do
@@ -272,7 +272,7 @@ class DDD_Command {
       [ $handle ] = $this->selected_consumers( $assoc_args );
       $scheduler = \TangibleDDD\Runtime\HostDefaults::for( \TangibleDDD\Runtime\Scheduling\IWakeupScheduler::class, $handle->config() );
       if ( ! $scheduler instanceof \TangibleDDD\WordPress\Adapter\WpdbWakeupScheduler ) {
-        \WP_CLI::error( "Consumer '{$handle->prefix()}' has no wakeup intents (schema v9 not installed)." );
+        \WP_CLI::error( "Consumer '{$handle->prefix()}' has no wakeup intents (schema v10 not installed)." );
       }
       $scheduler->rearm( (string) $assoc_args['rearm'] )
         ? \WP_CLI::success( "Re-armed wakeup {$assoc_args['rearm']}." )
@@ -357,6 +357,48 @@ class DDD_Command {
       $all,
       static fn ( $handle ) => $handle->identity() instanceof \TangibleDDD\Infra\IDDDConfig
     ) );
+  }
+
+  /**
+   * Settle the async work that is already due, now.
+   *
+   * Relays every consumer's outbox and runs their due Action Scheduler
+   * actions (outbox delivery, process steps, recurring sweeps), pass after
+   * pass, until a pass finds nothing left. Work scheduled for later, held
+   * rows and rows waiting out a retry backoff are left alone.
+   *
+   * ## OPTIONS
+   *
+   * [--max-passes=<n>]
+   * : Stop after this many passes even if work remains.
+   * ---
+   * default: 25
+   * ---
+   *
+   * ## EXAMPLES
+   *
+   *     wp ddd settle
+   */
+  public function settle( $args, $assoc_args ) {
+    $max_passes = (int) ( $assoc_args['max-passes'] ?? \TangibleDDD\Infra\Services\DueWorkSettler::DEFAULT_MAX_PASSES );
+    if( $max_passes < 1 ) {
+      WP_CLI::error('--max-passes must be at least 1.');
+    }
+
+    $result = \TangibleDDD\WordPress\settle($max_passes);
+    $summary = sprintf(
+      'Outbox rows relayed: %d. Actions run: %d. Passes: %d.',
+      $result->outbox_rows,
+      $result->actions_run,
+      $result->passes
+    );
+
+    if( !$result->settled ) {
+      WP_CLI::warning('Stopped at the pass limit with work still due. ' . $summary);
+      return;
+    }
+
+    WP_CLI::success('Settled. ' . $summary);
   }
 
   private function run_init( $args, $assoc_args ) {
@@ -677,6 +719,9 @@ services:
   # Transaction middleware
   TangibleDDD\\Application\\Persistence\\TransactionMiddleware: ~
 
+  # Intents (sends captured from foreign code; checked at the act's end)
+  TangibleDDD\\Application\\Intents\\IntentsMiddleware: ~
+
   # Domain Event Dispatcher (no constructor — arguments here would be
   # silently discarded by PHP)
   TangibleDDD\\Application\\Events\\IDomainEventDispatcher:
@@ -783,16 +828,19 @@ services:
   # Tactician Command Bus
   # Middleware order:
   # 1. CorrelationMiddleware - THE ACT BRACKET: guard + scope + audit record
-  # 2. TransactionMiddleware - starts database transaction
-  # 3. DomainEventsPublishMiddleware - publishes events (writes to outbox inside transaction)
-  # 4. SelfExecutingCommandMiddleware - runs a SelfHandlingCommand's own handle()
+  # 2. TransactionMiddleware - starts database transaction (for ITransactionalCommand)
+  # 3. IntentsMiddleware - watches the act so Intents::capture() can open a
+  #    window; fails the act (inside the transaction) on undecided intents
+  # 4. DomainEventsPublishMiddleware - publishes events (writes to outbox inside transaction)
+  # 5. SelfExecutingCommandMiddleware - runs a SelfHandlingCommand's own handle()
   #    (terminal for those; short-circuits before the naming-convention resolver)
-  # 5. CommandHandlerMiddleware - executes the handler (plain commands)
+  # 6. CommandHandlerMiddleware - executes the handler (plain commands)
   League\\Tactician\\CommandBus:
     public: true
     arguments:
       - '@TangibleDDD\\Application\\Correlation\\CorrelationMiddleware'
       - '@TangibleDDD\\Application\\Persistence\\TransactionMiddleware'
+      - '@TangibleDDD\\Application\\Intents\\IntentsMiddleware'
       - '@TangibleDDD\\Application\\Events\\DomainEventsPublishMiddleware'
       - '@TangibleDDD\\Application\\CQRS\\SelfExecutingCommandMiddleware'
       - '@tactician.middleware.command_handler'

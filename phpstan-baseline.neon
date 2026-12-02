@@ -27,14 +27,14 @@ parameters:
 		-
 			message: '#^Unsafe usage of new static\(\)\.$#'
 			identifier: new.static
-			count: 1
-			path: packages/ddd-core/src/Domain/Shared/ValueObject.php
+			count: 3
+			path: packages/ddd-core/src/Domain/Shared/TypedList.php
 
 		-
 			message: '#^Unsafe usage of new static\(\)\.$#'
 			identifier: new.static
-			count: 3
-			path: packages/ddd-core/src/Infra/Shared/TypedList.php
+			count: 1
+			path: packages/ddd-core/src/Domain/Shared/ValueObject.php
 
 		-
 			message: '#^Unsafe usage of new static\(\)\.$#'

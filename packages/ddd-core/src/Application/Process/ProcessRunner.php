@@ -752,7 +752,7 @@ final class ProcessRunner implements IProcessEntry, IWakeHandler, IStrandedScann
   }
 
   /**
-   * Await-timeout alarm (wall clock — deliberately not pause-aware, see spec §6.3).
+   * Await-timeout alarm (wall clock — deliberately not pause-aware, see docs/adr/0006-awaitall-timeout-is-wall-clock.md).
    * Stale-timer guard: no-op unless still suspended at the SAME step index,
    * checked on the row re-read under the lock.
    */

@@ -11,7 +11,8 @@ use PHPUnit\Framework\TestCase;
  * What a consumer vendoring tangible/ddd through a dist archive receives
  * (register 1.1 and 1.5, report F-15). The root artifact is the root files,
  * loader/, packages/ddd-core and packages/ddd-wp from the same commit.
- * Tests, docs, tools, examples, ddd-symfony and ddd-conformance never ship.
+ * Tests, tools, examples, ddd-symfony and ddd-conformance never ship. Of the
+ * docs, only the three a consumer's AGENTS.md links to ship (0.6.8).
  *
  * Asserted through `git check-attr`, which evaluates .gitattributes from the
  * working tree, so the rule holds before anything is committed under these
@@ -23,7 +24,9 @@ class ReleaseArtifactTest extends TestCase
     public static function excluded(): array
     {
         $paths = [
-            'tests', 'tools', 'docs', 'examples',
+            'tests', 'tools', 'examples',
+            'docs/README.md', 'docs/adr', 'docs/extraction', 'docs/runbooks',
+            '.claude/settings.json', '.claude/skills/another-skill',
             'packages/ddd-symfony', 'packages/ddd-conformance',
             'packages/ddd-core/tests', 'packages/ddd-wp/tests',
             '.github', 'phpunit.xml', 'phpunit.integration.xml', 'phpstan.neon',
@@ -44,6 +47,9 @@ class ReleaseArtifactTest extends TestCase
             'packages/ddd-wp/composer.json',
             'loader', 'loader/tangible-ddd-0_7_0.php', 'loader/winner-autoloader.php',
             'loader/load-diagnostics.php', 'compat', 'compat/aliases.php',
+            'docs', 'docs/agents.md', 'docs/modeling-rules.md',
+            '.claude', '.claude/skills', '.claude/skills/tangible-ddd',
+            '.claude/skills/tangible-ddd/SKILL.md',
         ];
 
         return array_combine($paths, array_map(static fn(string $p): array => [$p], $paths));

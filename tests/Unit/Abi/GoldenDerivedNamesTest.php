@@ -75,6 +75,8 @@ final class GoldenDerivedNamesTest extends TestCase {
     global $_test_action_registrations;
     $_test_action_registrations = [];
     $config = new RecordingConfig($this->config);
+    // The process and outbox gates read the installed schema version.
+    \TangibleDDD\Tests\Fakes\FakeSchema::install($config);
 
     register_process_hooks($config, static fn () => null);
     register_outbox_hooks($config, static fn () => null);
@@ -239,7 +241,7 @@ final class GoldenDerivedNamesTest extends TestCase {
       'wp_tgbl_cred_integration_outbox',
       'wp_tgbl_cred_long_processes',
       'wp_tgbl_cred_touches',
-    ], $tables, 'install_tables(IDDDConfig): the 0.6.6 table set plus the three schema v9 tables (wave 3), every 0.6.6 name unchanged');
+    ], $tables, 'install_tables(IDDDConfig): the 0.6.6 table set plus the three schema v10 tables (wave 3), every 0.6.6 name unchanged');
   }
 
   public function test_the_lock_option_key(): void {

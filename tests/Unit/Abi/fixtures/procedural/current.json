@@ -176,6 +176,20 @@
                 }
             ]
         },
+        "TangibleDDD\\WordPress\\command_audit_has_intents_column": {
+            "file": "audit.php",
+            "byRef": false,
+            "returnType": "bool",
+            "params": [
+                {
+                    "name": "config",
+                    "type": "TangibleDDD\\Infra\\IDDDConfig",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
         "TangibleDDD\\WordPress\\command_audit_preflight": {
             "file": "audit.php",
             "byRef": false,
@@ -322,6 +336,27 @@
                 }
             ]
         },
+        "TangibleDDD\\WordPress\\ddd_column_exists": {
+            "file": "migrations.php",
+            "byRef": false,
+            "returnType": "bool",
+            "params": [
+                {
+                    "name": "table",
+                    "type": "string",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                },
+                {
+                    "name": "column",
+                    "type": "string",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
         "TangibleDDD\\WordPress\\ddd_explicit_migrations": {
             "file": "migrations.php",
             "byRef": false,
@@ -342,7 +377,7 @@
                 }
             ]
         },
-        "TangibleDDD\\WordPress\\ddd_migrate_v9": {
+        "TangibleDDD\\WordPress\\ddd_migrate_v10": {
             "file": "migrations.php",
             "byRef": false,
             "returnType": "array",
@@ -1041,6 +1076,12 @@
                 }
             ]
         },
+        "TangibleDDD\\WordPress\\register_settle_route": {
+            "file": "settle.php",
+            "byRef": false,
+            "returnType": "void",
+            "params": []
+        },
         "TangibleDDD\\WordPress\\release_lock": {
             "file": "locking.php",
             "byRef": false,
@@ -1067,6 +1108,20 @@
             "byRef": false,
             "returnType": "void",
             "params": []
+        },
+        "TangibleDDD\\WordPress\\settle": {
+            "file": "settle.php",
+            "byRef": false,
+            "returnType": "TangibleDDD\\Infra\\Services\\SettleResult",
+            "params": [
+                {
+                    "name": "max_passes",
+                    "type": "int",
+                    "default": "\\TangibleDDD\\Infra\\Services\\DueWorkSettler::DEFAULT_MAX_PASSES",
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
         },
         "TangibleDDD\\WordPress\\sql_placeholders": {
             "file": "db.php",
@@ -1385,7 +1440,7 @@
         }
     },
     "constants": {
-        "TangibleDDD\\WordPress\\DDD_SCHEMA_VERSION": "10",
+        "TangibleDDD\\WordPress\\DDD_SCHEMA_VERSION": "11",
         "TangibleDDD\\WordPress\\TABLES_INSTALLED_ACTION": "'tangible_ddd_tables_installed'"
     }
 }

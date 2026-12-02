@@ -7,7 +7,8 @@
 # Lists `git archive <ref> | tar t` of the repository in the CURRENT directory
 # and fails when the archive a consumer would vendor carries a development
 # path (tests, docs, tools, examples, ddd-symfony, ddd-conformance, any
-# package's tests), or lacks a runtime path: the root manifest and plugin
+# package's tests; of docs/ and .claude/ only the three documents a consumer's
+# AGENTS.md links to may ship), or lacks a runtime path: the root manifest and plugin
 # file, the version-unique loader entry, the winner autoloader and load
 # diagnostics, the compat alias map, the self-consume shim, and the matched
 # ddd-core + ddd-wp pair (sources, manifests and ddd-core's MySQL schema).
@@ -27,14 +28,15 @@ version="$(git show "$REF:tangible-ddd.php" 2>/dev/null \
   | sed -n 's/^[[:space:]]*\*[[:space:]]*Version:[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)"
 slug="${version//./_}"
 
-leaks="$(printf '%s\n' "$LIST" | grep -E '^(tests|docs|tools|examples|\.github)/|^packages/(ddd-symfony|ddd-conformance)/|^packages/[^/]+/tests/' | grep -v '/$' || true)"
+# Three documents ship on purpose: a consumer's AGENTS.md links to them (0.6.8).
+leaks="$(printf '%s\n' "$LIST" | grep -E '^(tests|docs|tools|examples|\.github|\.claude)/|^packages/(ddd-symfony|ddd-conformance)/|^packages/[^/]+/tests/' | grep -v '/$' | grep -v -x -E 'docs/(agents|modeling-rules)\.md|\.claude/skills/tangible-ddd/SKILL\.md' || true)"
 if [ -n "$leaks" ]; then
   while IFS= read -r path; do
     echo "FAIL shipped: $path"
   done <<< "$leaks"
   fail=1
 else
-  echo "ok   no tests/, docs/, tools/, examples/, packages/ddd-symfony/, packages/ddd-conformance/ or packages/*/tests/ in the archive"
+  echo "ok   no tests/, tools/, examples/, packages/ddd-symfony/, packages/ddd-conformance/ or packages/*/tests/ in the archive, and of docs/ and .claude/ only the three linked documents"
 fi
 
 required=(
@@ -51,6 +53,9 @@ required=(
   packages/ddd-wp/composer.json
   packages/ddd-wp/src/
   packages/ddd-wp/wordpress/
+  docs/agents.md
+  docs/modeling-rules.md
+  .claude/skills/tangible-ddd/SKILL.md
 )
 for path in "${required[@]}"; do
   if [ "${path%/}" != "$path" ]; then

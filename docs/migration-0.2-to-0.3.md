@@ -1,4 +1,4 @@
-# Consumer release and migration ledger — through 0.6.5
+# Consumer release and migration ledger — through 0.6.14
 
 > **Status: CURRENT RELEASE LEDGER.** The filename is retained for inbound
 > links. Read the entry for every version between the consumer's installed
@@ -609,6 +609,229 @@ the readouts. Every other admin screen is unaffected.
 that previously fataled now skips and logs. Consumers that relied on the fatal
 as an activation-order alarm should watch the log line instead.
 
+## 0.6.7 (typed lists move to the domain; modeling rules)
+
+`TypedList`, `IntList` and `StringList` move from `TangibleDDD\Infra\Shared` to
+`TangibleDDD\Domain\Shared`. They are plain in-memory collections, and the
+[modeling rules](modeling-rules.md) do not let domain code depend on
+infrastructure (DDD-L1). The framework's own `WorkItemList` broke that rule by
+extending the old class.
+
+The old names remain aliases of the new classes, so a plugin that has not
+migrated keeps working against this release. Each new class registers its
+alias when it loads, so type hints, `instanceof` and `catch` with an old name
+hold even when nothing has referenced the old name yet. Subclasses declared
+with an old parent keep working and are instances of the new class.
+`TypedListOldNamespaceTest` checks all three in separate processes.
+
+**Mandatory for existing consumers: nothing.** Migrate by replacing the
+namespace in `use` statements and parent classes. A consumer that does so must
+require this release or later, because older framework copies only have the
+old names. The old names are deprecated and will be removed in a future
+breaking release.
+
+Documentation: [modeling rules](modeling-rules.md) is new, a checkable list of
+the rules a consumer follows, each with a stable ID (`DDD-L1` and so on) and
+how it is enforced. The agent skill links to it.
+
+## 0.6.8 (documentation for coding agents)
+
+No code changes. This release exists so consumers receive the new
+documentation through Composer.
+
+**Mandatory for existing consumers: nothing.**
+
+- [For coding agents](agents.md) is a short entry point for an agent working in
+  a consumer: what to read for which task, every modeling rule in one line,
+  and how work is checked. A consumer's `AGENTS.md` can point at
+  `vendor/tangible/ddd/docs/agents.md` instead of copying rules that drift
+  from the installed version. The page includes the snippet to paste.
+- The [glossary](../GLOSSARY.md) and the [decision records](adr/README.md)
+  record the framework's terms and the decisions still in force.
+- A documentation test fails if the files consumers link to are ever excluded
+  from the Composer download.
+
+A consumer that links to `docs/agents.md` should require `^0.6.8`, since
+older copies of the package do not have it.
+
+## 0.6.9 (process locks, ignition dedup, outbox delay)
+
+Fixes backported from the `future` line, where they were first written. They
+were prepared on `hotfix/0.6.7` at the start of October and missed both 0.6.7
+and 0.6.8.
+
+- **A process step never runs without its lock.** `with_process_lock` treated
+  a NULL from `GET_LOCK` (a lock query error) as acquired and ran the step
+  unlocked. Only a definite `1` enters now; NULL or a timeout throws
+  `LockingException` before any step runs, nothing is saved, and the wake is
+  not re-queued (Action Scheduler records the failed action). The lock name
+  is unchanged.
+- **A fact ignites a `#[StartsOn]` process once.** The ignition check and the
+  insert ran with nothing between them, so two workers delivering the same
+  fact could both start the process. Both now happen inside the named lock
+  `ddd_ign_` + md5(prefix|class|event_id); the loser returns quietly. No
+  schema change. Manual starts never consult the dedup, and a DLQ replay
+  still mints a new event id and can still ignite twice.
+- **Delayed outbox facts are delayed once.** The relay already withholds a
+  row until its `scheduled_at`, and the Action Scheduler publisher then added
+  `delay_seconds` again, on every retry. It now schedules at
+  `max(now, scheduled_at)`.
+- **`symfony/yaml` is a runtime dependency.** It was in `require-dev`, so a
+  `--no-dev` build dropped it while the framework's own container config
+  needs it.
+
+**Mandatory for existing consumers: nothing**, but two behaviours change:
+
+- Delays halve to their declared value. Actions Action Scheduler had already
+  queued keep the doubled delay.
+- A process wake whose lock query fails, or that times out on the lock, now
+  fails visibly in Action Scheduler instead of running unlocked.
+
+Documentation: the naming rules ([DDD-N1 to DDD-N4](modeling-rules.md#naming))
+are new since 0.6.8. DDD-N1 states the accessor preference the 0.7 line
+already follows: a bare noun (`status()`) over `get_status()` where the
+meaning is clear.
+
+## 0.6.10 (settle due work on demand)
+
+- **`wp ddd settle` and `POST tangible-ddd/v1/settle`** run the async work
+  that is already due, now. Each pass relays one outbox batch per consumer,
+  then runs the due, unclaimed, pending Action Scheduler actions whose group
+  starts with a consumer's `as_group('')` (outbox delivery, process steps,
+  the consumer's own recurring sweeps). Passes repeat until one finds nothing,
+  up to `--max-passes` / `max_passes` (default 25). The REST route needs
+  `manage_options`.
+- The same code runs as under WP-Cron; only the wait goes. Rows under a hold,
+  rows and actions scheduled for later, and rows waiting out a retry backoff
+  are left alone.
+- The use it was built for: end-to-end tests that used to poll `wp-cron.php`
+  until a reaction landed, waiting up to a minute per hop.
+
+**Mandatory for existing consumers: nothing.** An outbox queue named outside
+the consumer's `as_group()` prefix is relayed but its delivery actions are not
+run by settle; Action Scheduler still runs them on its own schedule.
+
+## 0.6.11 (settle runs outbox deliveries)
+
+- **Settle now runs the outbox's delivery actions.** The outbox repositories
+  queue deliveries on the raw prefix (`<prefix>-outbox`), while `as_group()`
+  may hyphenate it (`tangible_lms` gives `tangible-lms-…`). 0.6.10 searched
+  only the `as_group('')` spelling, so for any prefix with an underscore it
+  relayed the rows and left their deliveries to Action Scheduler: settle
+  answered `settled: true` while the reactions were still waiting. Both
+  spellings are searched now.
+
+**Mandatory for existing consumers: nothing.** A consumer on 0.6.10 that
+calls settle should move to 0.6.11.
+
+## 0.6.12 (programming errors are `\Error`s)
+
+- **New root `TangibleDDD\IncorrectUsage extends \Error`**
+  ([ADR 0018](adr/0018-incorrect-usage-is-an-error.md)). These now extend it:
+  `CommandDispatchedInsideCommand`, `DomainEventAfterSealException`,
+  `SelfHandlingCommandHasNoHandler`, `SelfHandlingCommandWrapsHandler`,
+  `UnresolvableHandleDependency`, `ProcessStartedInsideCommand`,
+  `ProcessStartedInsideProcess`, `FactPublishedInsideProcess` (were
+  `ApplicationException`); `AlreadyIntegrated`, `AwaitedEventNotRegistered`,
+  `TouchesNonAggregate` (were `\LogicException`); `NonReversibleValue` (was
+  `\DomainException`). The framework's bare `throw new \LogicException(...)`
+  sites (consumer registry, modules, inflectors, `RaisesEvents`, `Footprint`)
+  and `JsonLifecycleValue::to_json()`'s misuse throw (was
+  `InvariantException`) throw `IncorrectUsage` with the same messages.
+- **Behaviour change:** `catch (\Exception)`, `catch (ApplicationException)`,
+  `catch (\LogicException)` and `catch (\DomainException)` no longer catch
+  these. Catching by the exact class still works.
+- `Infra\Exceptions\IncorrectUsageException` is deprecated and now extends
+  `IncorrectUsage`; throw and catch the new class.
+- Unchanged: `ApplicationException`, `WPErrorException`, `InvariantException`,
+  `BusinessConstraintException`, `RefNotFoundException`,
+  `TypeMismatchException`, `WorkflowException`, `LockingException`,
+  `QueryException`, `NoConsumerOwnsClass`.
+
+**Mandatory for existing consumers:** search for code that catches one of the
+moved classes through its old parent and relies on it, typically a test
+asserting `expectException(ApplicationException::class)` or
+`(\LogicException::class)` around one of the guards above, and change it to
+`IncorrectUsage` or the exact class. A broad `catch (\Exception)` around a
+hook callback needs no change: it now lets programming errors through, which
+is the intent. Cred: its `expectException(ApplicationException::class)`
+assertions cover its own handlers' validation and are unaffected.
+
+## 0.6.15 (workflow handlers return a receipt)
+
+- **`IReturningCommandHandler`**, backported from the 0.7 line: a two-class
+  command handler whose `handle(ICommand $command): mixed` returns a value
+  through `send()` (D11). It is the sibling of `ICommandHandler`, not a
+  subtype, so existing `handle(): void` handlers are untouched. The receipt
+  rule holds: scalars or a DTO, never a domain object, and nothing downstream
+  depends on it. A receipt is built before domain events drain, so it can't
+  carry anything a reaction creates.
+- **`WorkflowHandler` implements `IReturningCommandHandler`** (it implemented
+  `ICommandHandler`). `handle()` now returns `mixed`: whatever the subclass
+  passed to the new `protected set_result(mixed $value)` during the dispatch,
+  or `null`. The value is reset at the start of every `handle()`, so a shared
+  handler never returns an earlier dispatch's value. Typical use: return the id
+  of the record `get_workflows()` created, so the adapter that sent the command
+  can redirect to it.
+- The self-handling guard (`SelfHandlingCommandWrapsHandler`) also catches a
+  `handle()` parameter typed as an `IReturningCommandHandler`.
+
+**Mandatory for existing consumers:** a `WorkflowHandler` subclass that
+overrides `handle()` with `: void` fatals on load ("must be compatible with
+WorkflowHandler::handle(): mixed"). Change its signature to `: mixed` and
+return `parent::handle($command)` (or the value the override computes).
+Code that type-checks a workflow handler with `instanceof ICommandHandler`
+must also accept `IReturningCommandHandler`. Cred: its
+`ProcessEndpointResponseBehaviourHandler::handle()` is such an override.
+Datastream and LMS have none.
+
+**Deploy note:** because the loader runs the newest installed copy, a box must
+not get 0.6.15 from any plugin until every co-hosted consumer with such an
+override has migrated.
+
+## 0.6.14 (captured intents filters)
+
+- **`CapturedIntents::undecided()`, `where(callable $predicate)` and
+  `matching(array $properties)`** ([captured intents](intents.md)). Three
+  filters that narrow a set like `of()` does: the same intents, not copies,
+  chainable. `matching()` compares the command's public properties strictly
+  (`===`); a command without the property is excluded. Consumers no longer
+  need to rebuild sets with `array_filter`.
+- Additive API; no consumer action.
+
+## 0.6.13 (captured intents)
+
+- **`Intents::capture(callable $call): CapturedIntents`**
+  ([ADR 0019](adr/0019-captured-intents.md), [captured intents](intents.md)).
+  A handler wraps a call into foreign code in it; a command one of our entry
+  points sends when that code re-enters it inside the window is captured as an intent instead of throwing
+  `CommandDispatchedInsideCommand`. The handler decides each one with
+  `fulfil()` or `reject($reason)` (narrow with `of($class)`), and an act that
+  ends with one undecided throws `UndecidedIntents`. Outside a window nothing
+  changes.
+- **New `IntentsMiddleware`** on the command bus, between
+  `TransactionMiddleware` and `DomainEventsPublishMiddleware`. The framework's
+  own buses and the `wp ddd init` scaffold carry it. Never on the query bus.
+- **Schema v8:** `command_audit` gains `intents JSON NULL`, added by the
+  per-prefix self-healing migration. An act with intents records its
+  decisions there; other rows leave it `NULL`. Audit rows keep being written
+  before the column exists.
+- New `IncorrectUsage` errors in `TangibleDDD\Application\Intents`:
+  `UndecidedIntents`, `CaptureOutsideAct`, `IntentsMiddlewareMissing`,
+  `IntentsMiddlewareMisplaced`, `IntentAlreadyDecided`.
+
+**For existing consumers** that define their own command bus (Cred,
+Datastream, Notifications Pro): add
+`'@TangibleDDD\Application\Intents\IntentsMiddleware'` to the command bus
+right after `TransactionMiddleware`, and register the service
+(`TangibleDDD\Application\Intents\IntentsMiddleware: ~`, autowired). It is
+required on any command bus whose handlers call `Intents::capture()`, and
+recommended on every command bus. Without it every command runs as before,
+but `Intents::capture()` throws `IntentsMiddlewareMissing`. A bus that only
+sends a command which another act captures doesn't need it: the capture
+happens on the capturing act's bus. No code change otherwise; the v8 column
+arrives on the next request, through the existing migration trigger.
+
 ## How to verify a migration (any version)
 
 - Consumer suite green.
@@ -617,3 +840,23 @@ as an activation-order alarm should watch the log line instead.
 - The three-line boot smoke: consumer appears in `consumers()`,
   `owner_of(<some consumer class>)` resolves, framework version reads as
   expected.
+
+## 0.6.16 (feature gates read the schema version — schema v9)
+
+- **The outbox, process and command-audit gates no longer probe tables.**
+  `outbox_enabled()`, `processes_enabled()`, `command_audit_enabled()` and
+  `command_audit_has_intents_column()` read the installed schema version
+  through the new `ddd_schema_at_least($config, $version)`. The migration's
+  up-to-date fast path trusts the version alone. On a migrated site with no
+  persistent object cache this removes up to five queries per request
+  ([ADR 0020](adr/0020-feature-gates-read-the-schema-version.md)).
+  `table_reachable()` is removed.
+- **Schema v9** changes no table. It makes `<prefix>_ddd_schema_version` and
+  the outbox pause option (`<prefix>_outbox_pauses`) autoloaded. The pause
+  option is now always written with autoload on.
+- Consumer action: a test suite that creates the framework tables by calling
+  `install_tables()` or `install_outbox_tables()` directly must call
+  `ddd_maybe_migrate($config)` instead, or the gates read as off. Production
+  wiring through `boot()` needs no change.
+- Recovery: a site that lost its framework tables but kept its options
+  re-creates them after `<prefix>_ddd_schema_version` is deleted.

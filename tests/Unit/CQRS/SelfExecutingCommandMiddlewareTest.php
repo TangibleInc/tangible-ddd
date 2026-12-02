@@ -12,6 +12,7 @@ use TangibleDDD\Application\Commands\ICommand;
 use TangibleDDD\Application\Exceptions\SelfHandlingCommandHasNoHandler;
 use TangibleDDD\Application\Exceptions\SelfHandlingCommandWrapsHandler;
 use TangibleDDD\Application\Exceptions\UnresolvableHandleDependency;
+use TangibleDDD\IncorrectUsage;
 
 /**
  * The self-handling command middleware (spec §14 item 1, 0.6.0 target).
@@ -198,12 +199,25 @@ class SelfExecutingCommandMiddlewareTest extends TestCase {
 
   public function test_handle_param_typed_as_a_handler_subinterface_also_throws(): void {
     // is_a semantics: anything that IMPLEMENTS ICommandHandler (directly or
-    // transitively — e.g. a WorkflowHandler subclass) is caught, not only
-    // params typed as the interface itself.
+    // transitively) is caught, not only params typed as the interface itself.
     $middleware = new SelfExecutingCommandMiddleware($this->make_container());
 
     $command = new class extends SelfHandlingCommand {
       protected function handle(ICommandHandler $handler): void {}
+    };
+
+    $this->expectException(SelfHandlingCommandWrapsHandler::class);
+
+    $middleware->execute($command, $this->fail_next());
+  }
+
+  public function test_handle_param_typed_as_a_workflow_handler_also_throws(): void {
+    // WorkflowHandler implements the returning sibling (IReturningCommandHandler),
+    // not ICommandHandler; wrapping it in a self-handling command is the same chimera.
+    $middleware = new SelfExecutingCommandMiddleware($this->make_container());
+
+    $command = new class extends SelfHandlingCommand {
+      protected function handle(\TangibleDDD\Application\BehaviourWorkflows\WorkflowHandler $handler): void {}
     };
 
     $this->expectException(SelfHandlingCommandWrapsHandler::class);
@@ -257,7 +271,7 @@ class SelfExecutingCommandMiddlewareTest extends TestCase {
     try {
       $middleware->execute($command, $this->fail_next());
       $this->fail('a raise without a unit of work must throw');
-    } catch (\LogicException $e) {
+    } catch (IncorrectUsage $e) {
       $this->assertStringContainsString(SelfRaisingProbeCommand::class, $e->getMessage());
     }
   }

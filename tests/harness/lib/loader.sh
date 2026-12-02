@@ -12,7 +12,7 @@
 #
 # Environment (plus everything in lib/common.sh):
 #   DDD_HARNESS_REF        ref of the new copy N (default HEAD; WORKTREE for uncommitted work)
-#   DDD_LOADER_LEGACY      in-window legacy refs (default "v0.6.2 v0.6.4 v0.6.5 v0.6.6 hotfix/0.6.7")
+#   DDD_LOADER_LEGACY      in-window legacy refs (default "v0.6.2 v0.6.4 v0.6.5 v0.6.6 v0.6.9 v0.6.16")
 #   DDD_LOADER_NEGATIVE    pre-window ref (default v0.2.5)
 #   DDD_LOADER_PRELOAD     legacy ref whose plugin touches a class at include time (default v0.6.5)
 #   DDD_LOADER_COMPILED    legacy ref the compiled-container and Jetpack-legacy plugins bundle
@@ -134,7 +134,7 @@ loader_selected() {
 loader_main() {
   local loader_dir="$REPO_ROOT/tests/Loader"
   local n_ref="${DDD_HARNESS_REF:-HEAD}"
-  local legacy_refs="${DDD_LOADER_LEGACY:-v0.6.2 v0.6.4 v0.6.5 v0.6.6 hotfix/0.6.7}"
+  local legacy_refs="${DDD_LOADER_LEGACY:-v0.6.2 v0.6.4 v0.6.5 v0.6.6 v0.6.9 v0.6.16}"
   local negative_ref="${DDD_LOADER_NEGATIVE:-v0.2.5}"
   local preload_ref="${DDD_LOADER_PRELOAD:-v0.6.5}"
   local compiled_ref="${DDD_LOADER_COMPILED:-v0.6.5}"

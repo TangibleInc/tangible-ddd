@@ -2,6 +2,8 @@
 
 namespace TangibleDDD\Application\Exceptions;
 
+use TangibleDDD\IncorrectUsage;
+
 /**
  * A command was dispatched while another command's bus pass was still open.
  *
@@ -15,9 +17,12 @@ namespace TangibleDDD\Application\Exceptions;
  *    service in-band, don't dispatch;
  *  - the outer handler wants follow-on work → record an integration event
  *    and let a listener dispatch the command at drain time;
- *  - a saga wants the command → emit it via Result->commands.
+ *  - a saga wants the command → emit it via Result->commands;
+ *  - the outer handler calls foreign code that re-enters one of our entry
+ *    points, which sends → wrap the call in Intents::capture() and decide
+ *    what it sent.
  */
-final class CommandDispatchedInsideCommand extends ApplicationException {
+final class CommandDispatchedInsideCommand extends IncorrectUsage {
 
   public function __construct(string $attempted, string $inside) {
     parent::__construct(sprintf(

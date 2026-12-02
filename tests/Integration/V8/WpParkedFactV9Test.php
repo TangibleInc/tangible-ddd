@@ -23,8 +23,8 @@ use function TangibleDDD\WordPress\ddd_schema_version_key;
 use function TangibleDDD\WordPress\register_process_hooks;
 
 /**
- * Schema v10 and AW2 on WordPress (wave 5, CR-W5CC-7): `{prefix}_ddd_wakeups`
- * gains a nullable `fact` column, a v10 consumer's runner gets the
+ * Schema v11 and AW2 on WordPress (wave 5, CR-W5CC-7): `{prefix}_ddd_wakeups`
+ * gains a nullable `fact` column, a v11 consumer's runner gets the
  * WpdbParkingScheduler (ICarriesFacts), and an answer whose process lock is
  * taken is parked as a fact-carrying ResumeRetry intent on the
  * `{prefix}_ddd_wakeup` hook instead of failing its resume subscriber; the
@@ -39,39 +39,42 @@ final class WpParkedFactV9Test extends V8TestCase {
     return ['class' => V8Fact::class, 'payload' => ['z' => 1, 'n' => 9, 'a' => ['f' => 1.5, 'u' => "na\u{00EF}ve"]], 'event_id' => self::EVENT_ID];
   }
 
-  public function test_a_fresh_install_migrates_to_v10_with_the_fact_column(): void {
+  public function test_a_fresh_install_migrates_to_v11_with_the_fact_column(): void {
     ddd_maybe_migrate($this->config);
 
-    self::assertSame(10, (int) get_option(ddd_schema_version_key($this->config)));
+    self::assertSame(11, (int) get_option(ddd_schema_version_key($this->config)));
     self::assertTrue($this->columnExists($this->table('ddd_wakeups'), 'fact'));
   }
 
-  public function test_a_v9_consumer_gains_the_fact_column_at_v10(): void {
-    $this->installV9();
+  public function test_a_v10_consumer_gains_the_fact_column_at_v11(): void {
+    $this->installV10();
     $this->wpdb->query("ALTER TABLE `{$this->table('ddd_wakeups')}` DROP COLUMN `fact`");
-    self::assertFalse($this->columnExists($this->table('ddd_wakeups'), 'fact'), 'a table as v9 shipped it');
+    self::assertFalse($this->columnExists($this->table('ddd_wakeups'), 'fact'), 'a table as v10 shipped it');
 
     ddd_maybe_migrate($this->config);
 
     self::assertTrue($this->columnExists($this->table('ddd_wakeups'), 'fact'));
-    self::assertSame(10, (int) get_option(ddd_schema_version_key($this->config)));
+    self::assertSame(11, (int) get_option(ddd_schema_version_key($this->config)));
   }
 
-  public function test_the_factory_serves_the_parking_scheduler_only_at_v10(): void {
+  public function test_the_factory_serves_the_parking_scheduler_only_at_v11(): void {
     $this->installCurrent();
     $scheduler = HostDefaults::for(IWakeupScheduler::class, $this->config);
     self::assertInstanceOf(WpdbParkingScheduler::class, $scheduler);
     self::assertInstanceOf(ICarriesFacts::class, $scheduler);
 
-    update_option(ddd_schema_version_key($this->config), 9, false);
-    $v9 = HostDefaults::for(IWakeupScheduler::class, $this->config);
-    self::assertInstanceOf(WpdbWakeupScheduler::class, $v9);
-    self::assertNotInstanceOf(ICarriesFacts::class, $v9, 'v9 keeps the wave-3 delivery retry');
+    update_option(ddd_schema_version_key($this->config), 10, false);
+    $v10 = HostDefaults::for(IWakeupScheduler::class, $this->config);
+    self::assertInstanceOf(WpdbWakeupScheduler::class, $v10);
+    self::assertNotInstanceOf(ICarriesFacts::class, $v10, 'v10 keeps the wave-3 delivery retry');
 
-    // 0.6.13's v8 (command_audit.intents) has no intent table: a consumer
-    // still at 8 stays on the 0.6 Action Scheduler path.
-    update_option(ddd_schema_version_key($this->config), 8, false);
-    self::assertInstanceOf(\TangibleDDD\WordPress\Adapter\ActionSchedulerWakeupScheduler::class, HostDefaults::for(IWakeupScheduler::class, $this->config));
+    // 0.6.13's v8 (command_audit.intents) and 0.6.16's v9 (autoloaded
+    // options) have no intent table: a consumer still at 8 or 9 stays on the
+    // 0.6 Action Scheduler path.
+    foreach ([9, 8] as $legacy) {
+      update_option(ddd_schema_version_key($this->config), $legacy, false);
+      self::assertInstanceOf(\TangibleDDD\WordPress\Adapter\ActionSchedulerWakeupScheduler::class, HostDefaults::for(IWakeupScheduler::class, $this->config), "schema $legacy");
+    }
   }
 
   public function test_a_parked_fact_round_trips_through_the_intent_row(): void {
@@ -88,8 +91,8 @@ final class WpParkedFactV9Test extends V8TestCase {
     self::assertSame([['key' => $intent->key]], array_column($this->pendingActions('ddd8it_ddd_wakeup'), 'args'), 'the projection stays the key');
   }
 
-  public function test_an_intent_without_a_fact_stores_null_and_works_on_a_v9_table(): void {
-    $this->installV9();
+  public function test_an_intent_without_a_fact_stores_null_and_works_on_a_v10_table(): void {
+    $this->installV10();
     $this->wpdb->query("ALTER TABLE `{$this->table('ddd_wakeups')}` DROP COLUMN `fact`");
     $scheduler = new WpdbWakeupScheduler($this->config);
 
@@ -130,7 +133,7 @@ final class WpParkedFactV9Test extends V8TestCase {
       $other->query("SELECT RELEASE_LOCK('ddd_process_$id')");
     }
 
-    \ActionScheduler::runner()->process_action($actions[0]->id, 'ddd-v9-test');
+    \ActionScheduler::runner()->process_action($actions[0]->id, 'ddd-v10-test');
 
     self::assertSame('completed', $this->processStatus($id), 'the parked answer resumed the process');
     self::assertSame(1, V8AwaitingProcess::$finished);

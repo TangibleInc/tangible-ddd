@@ -174,7 +174,10 @@ must commit atomically with the raising command.
 
 Command handlers normally return `void`. A scalar or DTO verdict can steer an
 adapter, but it must not expose a domain object or become a hidden dependency
-between domain operations. A query returns read data and never mutates state.
+between domain operations. A two-class handler that returns one implements
+`IReturningCommandHandler` instead of `ICommandHandler`; a `WorkflowHandler`
+hands it over with `set_result()`. A query returns read data and never mutates
+state.
 
 **Why this changes the design:** nested commands manufacture a second apparent
 unit of work inside the first and make audit, transaction, and causation
@@ -199,6 +202,12 @@ Use a domain event for synchronous, same-transaction reaction. Use an
 integration event for a consistency or time boundary. A rich domain event may
 announce a separate scalar integration twin; a scalar event may announce
 itself.
+
+An integration event must earn its existence: unknown or multiple consumers,
+reach into another plugin, a process awaiting it, or replay value. If its only
+job is to trigger one command in the same plugin, dispatch that command
+asynchronously instead. An integration event nobody listens to is demoted to
+a domain event.
 
 An `IntegrationListener` performs translation only: one typed integration
 event becomes a command or `null`. Domain behavior belongs in the command

@@ -61,7 +61,8 @@ final class OutboxPrimitiveTest extends IntegrationTestCase
         $config = \Tangible\Datastream\WordPress\DI\di()->get(IDDDConfig::class);
 
         require_once dirname(__DIR__, 3) . '/packages/ddd-wp/wordpress/tables.php';
-        \TangibleDDD\WordPress\install_outbox_tables($config);
+        require_once dirname(__DIR__, 3) . '/packages/ddd-wp/wordpress/migrations.php';
+        \TangibleDDD\WordPress\ddd_maybe_migrate($config);
     }
 
     // ── Per-test setup ─────────────────────────────────────────────────────────

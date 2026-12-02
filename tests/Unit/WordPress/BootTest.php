@@ -17,6 +17,7 @@ use TangibleDDD\Infra\Consumers\ConsumerRegistry;
 
 use function TangibleDDD\WordPress\boot;
 use function TangibleDDD\WordPress\consumers;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 // Procedural ddd-wordpress files; load directly (mirrors MigrationsTest).
 if (!function_exists('TangibleDDD\\WordPress\\boot')) {
@@ -39,9 +40,10 @@ class BootTest extends TestCase {
     global $_test_actions, $_test_filters;
     $_test_actions = [];
     $_test_filters = [];
-    // The outbox/process feature gates probe table existence through $wpdb;
-    // the stub's get_var(null) reads as "tables absent" → gates closed.
+    // The outbox/process feature gates read the installed schema version;
+    // with none set they are closed. Tests that need them call FakeSchema.
     $GLOBALS['wpdb'] = new \wpdb();
+    FakeSchema::reset();
     ConsumerRegistry::reset();
   }
 
@@ -68,7 +70,7 @@ class BootTest extends TestCase {
 
     $this->assertNotEmpty($_test_actions['init'] ?? [], 'boot() must hook init');
 
-    // Firing init runs register_hooks: with the fake config and stub wpdb the
+    // Firing init runs register_hooks: with no schema installed the
     // outbox/process gates are closed, but the migration trigger always lands.
     do_action('init');
     $this->assertNotEmpty(
@@ -135,11 +137,7 @@ class BootTest extends TestCase {
       public function version(): string { return 'catalog'; }
     };
 
-    $GLOBALS['wpdb'] = new class extends \wpdb {
-      public function get_var(?string $query = null, int $x = 0, int $y = 0) {
-        return 'wp_catalog_long_processes';
-      }
-    };
+    FakeSchema::install($config);
 
     $runner = new ProcessRunner($config, new FakeProcessRepository());
     $catalog = new LongProcessCatalog([
@@ -187,11 +185,7 @@ class BootTest extends TestCase {
       public function version(): string { return 'legacy'; }
     };
 
-    $GLOBALS['wpdb'] = new class extends \wpdb {
-      public function get_var(?string $query = null, int $x = 0, int $y = 0) {
-        return 'wp_legacy_long_processes';
-      }
-    };
+    FakeSchema::install($config);
 
     $runner = new ProcessRunner($config, new FakeProcessRepository());
     $catalog = new LongProcessCatalog([
@@ -224,8 +218,6 @@ class BootTest extends TestCase {
   public function test_register_hooks_discovers_tagged_long_processes(): void {
     global $_test_actions;
 
-    // Unique prefix so processes_enabled()'s static cache (keyed by prefix,
-    // poisoned to false by the other tests' stub wpdb) probes fresh.
     $config = new class implements IDDDConfig {
       public function prefix(): string { return 'proc'; }
       public function table(string $name): string { return 'wp_proc_' . $name; }
@@ -237,14 +229,7 @@ class BootTest extends TestCase {
       public function version(): string { return 'proc'; }
     };
 
-    // Answer every SHOW TABLES probe with the long_processes table name:
-    // the process gate opens, the outbox gate (comparing against its own
-    // table name) stays closed.
-    $GLOBALS['wpdb'] = new class extends \wpdb {
-      public function get_var(?string $query = null, int $x = 0, int $y = 0) {
-        return 'wp_proc_long_processes';
-      }
-    };
+    FakeSchema::install($config);
 
     $runner = new ProcessRunner($config, new FakeProcessRepository());
     $container = new class($runner) {
@@ -280,11 +265,7 @@ class BootTest extends TestCase {
       public function version(): string { return 'ign'; }
     };
 
-    $GLOBALS['wpdb'] = new class extends \wpdb {
-      public function get_var(?string $query = null, int $x = 0, int $y = 0) {
-        return 'wp_ign_long_processes';
-      }
-    };
+    FakeSchema::install($config);
 
     $runner = new ProcessRunner($config, new FakeProcessRepository());
     $container = new class($runner) {

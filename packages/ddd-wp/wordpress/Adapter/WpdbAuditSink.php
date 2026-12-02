@@ -57,6 +57,7 @@ final class WpdbAuditSink implements IAuditSink {
       'peak_memory_bytes' => $r->peak_memory_bytes,
       'events' => $r->events,
       'error' => $r->error,
+      'intents' => $r->intents,
     ]);
   }
 }
