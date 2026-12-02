@@ -3,9 +3,11 @@
 The final names for the house-style rename of the extraction packages
 (ddd-core incl. Runtime and Defaults/Pdo, ddd-wp, ddd-symfony public API,
 ddd-conformance). The machine-readable form is
-[`table.json`](table.json) (`[{fqcn, kind, from, to}]`). It is built from
-[`inventory.json`](inventory.json) (library `761aef5`, TXP `6450f11`) and the
-seven `proposals-*.json` files, with the reviewer's overrides applied.
+[`table.json`](table.json) (`[{fqcn, kind, from, to}]`). It was built from
+an inventory of every public member (library `761aef5`, TXP `6450f11`) and
+seven per-area proposal files, with the reviewer's overrides applied. Those
+inputs were removed once the rename was merged; git history keeps them, and
+`php tools/naming/inventory.php` regenerates an inventory of the current tree.
 
 - **402 renames** (methods and properties). Each one changes the name.
 - Out of scope, as the brief says: the 0.6.6 frozen API (R1-R5 of

@@ -13,9 +13,9 @@
  *
  * Without --out the JSON goes to stdout and the summary to stderr, so a run
  * never touches the tree. --out=path writes the JSON to that file (parent
- * directories created) and prints the summary to stdout. The tracked
- * docs/extraction/naming/inventory.json is a historical snapshot (761aef5,
- * before the rename); do not point --out at it.
+ * directories created) and prints the summary to stdout. The snapshot the
+ * rename was built from (761aef5, before the rename) is no longer tracked;
+ * git history keeps it.
  *
  * Call-site counts are name-matched (not type-resolved): every `->name(`,
  * `?->name(`, `::name(` for methods, `->name` / `::$name` for properties,

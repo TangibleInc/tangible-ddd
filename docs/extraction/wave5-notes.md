@@ -108,6 +108,5 @@ The rollback runbook also covers schema v9 and the parked answers a ResumeRetry 
 
 - **Root suite order dependence** (final gate defect 1): `ConsumerRegistry` is reset only in `setUp()` by some tests and only in `tearDown()` by `SelfConsumerRegistrationTest`, so some random seeds fail. CR-W5TH-1's fix and the switch to `executionOrder="depends,random"` follow.
 - **`phpstan.neon`** (final gate defect 2): `new static(...)` in `InMemoryWakeupScheduler::lenient()` since the class stopped being final.
-- `php tools/naming/inventory.php` overwrites the tracked historical `docs/extraction/naming/inventory.json` snapshot.
 - Optional requests still open: CR-W5SF-R3 (an `IReportsResume` port), CR-W5SF-R5 (a core `WakeKind::Workflow`), CR-W5HF R1 (the fact on `ProcessWakeupMessage`), R3 (fold `EffectHandlersPass` into `HandlerLocatorPass`), R6 (an `effect` layer on wp once it has a journal), CR-RD request 3 (move the conformance opt-in into `WpConformanceRuntime`), and per-gathered-key event ids for `AwaitAll` (CR-W5CC-8, "Not done").
 - The usage text at the top of `tests/harness/run.sh` still names wave 3 and wave 2 for `core-pdo` and `conformance-wp`.
