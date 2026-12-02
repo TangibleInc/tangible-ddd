@@ -17,6 +17,7 @@ use TangibleDDD\Infra\IProcessRepository;
 use TangibleDDD\Tests\Fakes\FakeIntegrationEvent;
 use TangibleDDD\Tests\Fakes\FakeProcessRepository;
 use TangibleDDD\Tests\Fakes\FakeResolvedEvent;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 class DumpedLongProcessCatalogTest extends TestCase {
 
@@ -26,11 +27,8 @@ class DumpedLongProcessCatalogTest extends TestCase {
     $_test_filters = [];
     DumpedRequiredConstructorProcess::$constructions = 0;
 
-    $GLOBALS['wpdb'] = new class extends \wpdb {
-      public function get_var(?string $query = null, int $x = 0, int $y = 0) {
-        return 'wp_dump_catalog_long_processes';
-      }
-    };
+    FakeSchema::reset();
+    FakeSchema::install(new DumpedCatalogConfig());
   }
 
   public function test_dumped_container_registers_process_hooks_from_constructor_data(): void {

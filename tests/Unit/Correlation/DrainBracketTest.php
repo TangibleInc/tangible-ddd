@@ -11,6 +11,7 @@ use TangibleDDD\Application\Logging\Redactor;
 use TangibleDDD\Infra\DDDConfig;
 use TangibleDDD\Tests\Fakes\FakeOutcome;
 use TangibleDDD\Tests\Fakes\FakeResolvedEvent;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 // Procedural ceremony functions (mirrors ScopedCausationTest).
 if (!function_exists('TangibleDDD\\WordPress\\integration_action')) {
@@ -42,7 +43,6 @@ class DrainBracketTest extends TestCase {
 
   private function make_bracket(string $prefix): CorrelationMiddleware {
     $wpdb = $this->createMock(\wpdb::class);
-    $wpdb->method('get_var')->willReturn('wp_' . $prefix . '_command_audit');
     $wpdb->method('prepare')->willReturnArgument(0);
     $wpdb->method('update')->willReturn(true);
     $wpdb->method('insert')->willReturnCallback(function ($table, $row) {
@@ -51,8 +51,12 @@ class DrainBracketTest extends TestCase {
     });
     $GLOBALS['wpdb'] = $wpdb;
 
+    $config = new DDDConfig(prefix: $prefix, namespace_root: 'Drain\\Tests', version: 't');
+    FakeSchema::reset();
+    FakeSchema::install($config);
+
     return new CorrelationMiddleware(
-      new DDDConfig(prefix: $prefix, namespace_root: 'Drain\\Tests', version: 't'),
+      $config,
       new EventsUnitOfWork(),
       new Redactor(),
     );

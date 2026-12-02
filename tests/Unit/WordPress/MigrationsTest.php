@@ -4,6 +4,7 @@ namespace TangibleDDD\Tests\Unit\WordPress;
 
 use PHPUnit\Framework\TestCase;
 use TangibleDDD\Tests\Fakes\FakeDDDConfig;
+use TangibleDDD\Tests\Fakes\FakeSchema;
 
 use function TangibleDDD\WordPress\ddd_explicit_migrations;
 use function TangibleDDD\WordPress\ddd_pending_migrations;
@@ -44,11 +45,21 @@ class MigrationsTest extends TestCase {
     $this->assertSame([], ddd_pending_migrations(3, 2));
   }
 
-  public function test_current_schema_version_is_8(): void {
+  public function test_current_schema_version_is_9(): void {
     // Regression guard for the v3-fast-path bug lineage: bumping the schema
-    // (v8 = command_audit.intents) must move this constant, or consumers'
-    // fast-paths treat themselves as current and never add the column.
-    $this->assertSame(8, DDD_SCHEMA_VERSION);
+    // (v9 = autoloaded version and pause options) must move this constant, or
+    // consumers' fast-paths treat themselves as current and skip the step.
+    $this->assertSame(9, DDD_SCHEMA_VERSION);
+  }
+
+  public function test_v9_migration_autoloads_the_pause_option(): void {
+    FakeSchema::reset();
+    $migrations = ddd_explicit_migrations();
+    $this->assertArrayHasKey(9, $migrations);
+
+    $migrations[9](new FakeDDDConfig());
+
+    $this->assertSame(['test_outbox_pauses' => true], $GLOBALS['_test_option_autoload']);
   }
 
   public function test_v8_migration_adds_the_intents_column(): void {

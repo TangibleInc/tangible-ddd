@@ -36,14 +36,31 @@ use TangibleDDD\Infra\IDDDConfig;
  *  - 7: behaviour_workflows_meta side table; JSON meta column write-dead,
  *       existing values pivoted into rows
  *  - 8: command_audit gains intents
+ *  - 9: no table change; the schema version and outbox pause options become
+ *       autoloaded, so the version gate costs no query per request
  */
-const DDD_SCHEMA_VERSION = 8;
+const DDD_SCHEMA_VERSION = 9;
 
 /**
  * Per-prefix option holding the installed schema version.
  */
 function ddd_schema_version_key(IDDDConfig $config): string {
   return $config->prefix() . '_ddd_schema_version';
+}
+
+/**
+ * Whether this consumer's installed schema has reached $version.
+ *
+ * The framework's feature gates (outbox, processes, command audit, audit
+ * intents) ask this instead of probing tables: the migration creates every
+ * framework table together and records the version only after it has run,
+ * so the version says everything a probe would. The option is autoloaded
+ * (schema v9), so this is a lookup in memory, not a query. Not cached here:
+ * get_option() already caches, and a long-lived worker must see a migration
+ * that its own init ran.
+ */
+function ddd_schema_at_least(IDDDConfig $config, int $version): bool {
+  return (int) get_option(ddd_schema_version_key($config), 0) >= $version;
 }
 
 /**
@@ -154,6 +171,15 @@ function ddd_explicit_migrations(): array {
     8 => static function (IDDDConfig $config): void {
       ddd_add_column_if_missing($config->table('command_audit'), 'intents', 'JSON NULL', 'environment');
     },
+
+    // v9 — no table change. Options written with autoload off keep it off
+    // until something sets it explicitly; update_option() only touches the
+    // flag when the value changes. The version option flips when
+    // ddd_maybe_migrate() writes 9 over 8; the pause option is flipped here
+    // (a no-op if it was never written).
+    9 => static function (IDDDConfig $config): void {
+      wp_set_option_autoload($config->option('outbox_pauses'), true);
+    },
   ];
 }
 
@@ -208,14 +234,18 @@ function ddd_add_index_if_missing(string $table, string $index, string $columns)
 
 /**
  * Run pending migrations for one consumer, if any. Version-gated: bails fast
- * when already current and tables exist, so it is cheap on every admin_init.
+ * when already current, so it is cheap on every init.
+ *
+ * The version is trusted: tables are not probed. A site whose tables were
+ * lost while its options survived (a partial restore or site copy) recovers
+ * by deleting the version option, which re-runs the whole migration on the
+ * next request; every step is idempotent.
  */
 function ddd_maybe_migrate(IDDDConfig $config): void {
   $key = ddd_schema_version_key($config);
   $installed = (int) get_option($key, 0);
 
-  // Fast path: up to date and tables present.
-  if ($installed >= DDD_SCHEMA_VERSION && outbox_enabled($config)) {
+  if( $installed >= DDD_SCHEMA_VERSION ) {
     return;
   }
 
@@ -234,7 +264,7 @@ function ddd_maybe_migrate(IDDDConfig $config): void {
     }
   }
 
-  update_option($key, DDD_SCHEMA_VERSION, false);
+  update_option($key, DDD_SCHEMA_VERSION, true);
 }
 
 /**
@@ -243,7 +273,8 @@ function ddd_maybe_migrate(IDDDConfig $config): void {
  * Hooked on BOTH admin_init and init: admin_init alone never fires under
  * WP-CLI or on activation-less installs (boot() has no activation hook), so
  * fresh consumers would never get their tables. The up-to-date fast path in
- * ddd_maybe_migrate() is one get_option, so the init tick is cheap.
+ * ddd_maybe_migrate() reads one autoloaded option, so the init tick costs no
+ * query.
  */
 function register_migration_hooks(IDDDConfig $config): void {
   $trigger = static function () use ($config) {

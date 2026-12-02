@@ -336,12 +336,13 @@ class OutboxRepository implements IOutboxRepository {
   // ── Relay pause ─────────────────────────────────────────────────────────────
   // Pauses are relay-lifecycle state, stored per-context (option scoped by
   // IDDDConfig), keyed by holder. They never touch rows; fetch_pending just skips
-  // held event types. See tangible-ddd/docs/outbox-pause-design.md.
+  // held event types. See tangible-ddd/docs/outbox-pause-design.md. The option
+  // is autoloaded: the relay reads it on every fetch.
 
   public function set_pause(string $holder, string $selector, int $until = -1): void {
     $pauses = $this->read_pauses();
     $pauses[$holder] = ['selector' => $selector, 'until' => $until];
-    update_option($this->pauses_option_key(), $pauses, false);
+    update_option($this->pauses_option_key(), $pauses, true);
   }
 
   public function clear_pause(string $holder): void {
@@ -350,7 +351,7 @@ class OutboxRepository implements IOutboxRepository {
       return;
     }
     unset($pauses[$holder]);
-    update_option($this->pauses_option_key(), $pauses, false);
+    update_option($this->pauses_option_key(), $pauses, true);
   }
 
   public function is_paused(string $event_type): bool {
