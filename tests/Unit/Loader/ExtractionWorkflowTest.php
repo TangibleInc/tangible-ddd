@@ -9,8 +9,8 @@ use Symfony\Component\Yaml\Yaml;
 
 /**
  * The CI gate for the extraction (register section 8 wave 1, report F-8):
- * the existing phpunit.yml never runs on `future`, the branch that carries
- * it since the extraction/** branches were removed.
+ * the existing phpunit.yml runs one small job, so this workflow has to run
+ * on master, where the extraction was released and new work is based.
  */
 class ExtractionWorkflowTest extends TestCase
 {
@@ -29,14 +29,14 @@ class ExtractionWorkflowTest extends TestCase
         return implode("\n", array_map(static fn(array $s): string => (string) ($s['run'] ?? ''), $job['steps'] ?? []));
     }
 
-    public function test_it_runs_on_pushes_to_future_and_pull_requests_into_it(): void
+    public function test_it_runs_on_pushes_to_master_and_pull_requests_into_it(): void
     {
         $wf = self::workflow();
         // YAML 1.1 reads a bare `on` key as boolean true.
         $on = $wf['on'] ?? $wf[true] ?? [];
 
-        $this->assertContains('future', $on['push']['branches'] ?? []);
-        $this->assertContains('future', $on['pull_request']['branches'] ?? []);
+        $this->assertContains('master', $on['push']['branches'] ?? []);
+        $this->assertContains('master', $on['pull_request']['branches'] ?? []);
     }
 
     public function test_wp_unit_runs_the_root_suite_on_the_floor_and_latest_php(): void
@@ -94,7 +94,7 @@ class ExtractionWorkflowTest extends TestCase
     public function test_static_enforces_the_layer_rules_and_the_core_clean_install(): void
     {
         // Register section 8, wave-2 acceptance: deptrac 0 violations and the
-        // ddd-core clean install, both on every push to future.
+        // ddd-core clean install, both on every push to master.
         $lines = self::run_lines(self::workflow()['jobs']['static'] ?? []);
 
         $this->assertStringContainsString('vendor/bin/deptrac analyse', $lines);

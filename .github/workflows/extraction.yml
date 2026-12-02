@@ -1,14 +1,15 @@
 # CI for the package extraction (register section 8 wave 1, report F-8).
-# The legacy phpunit.yml runs only on master, v3-ddd and release/**.
-# The extraction lives on `future` (the extraction/** branches are gone), so
-# this runs on pushes to it and on pull requests into it.
+# The legacy phpunit.yml runs one small job. The extraction was released to
+# master as 0.9.2 and new work branches from master, so this runs on pushes
+# to master and on pull requests into it. `future` is a history archive and
+# takes no new work.
 name: extraction
 
 on:
   push:
-    branches: [ future ]
+    branches: [ master ]
   pull_request:
-    branches: [ future ]
+    branches: [ master ]
   workflow_dispatch:
 
 permissions:
