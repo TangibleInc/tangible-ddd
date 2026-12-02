@@ -178,7 +178,7 @@ final class WorkflowIgniter {
       }
       try {
         $workflow->save_ignited($new);
-        $id = $new->get_id() ?? throw new \LogicException("$kind::save_ignited() did not set the workflow id");
+        $id = $new->get_id() ?? throw new \TangibleDDD\IncorrectUsage("$kind::save_ignited() did not set the workflow id");
         $this->ledger->attach($key, $id);
       } catch (\Throwable $e) {
         if ($this->boundary() === null) {

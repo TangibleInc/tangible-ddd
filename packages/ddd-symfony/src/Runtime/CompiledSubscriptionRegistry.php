@@ -35,7 +35,7 @@ use TangibleDDD\Runtime\Process\IProcessEntry;
  * igniter's (`{prefix}/workflow-ignition:<class>@<fact>`).
  *
  * A process subscription without an IProcessEntry throws the registrar's
- * LogicException at delivery: loud, never a silently dropped ignition; a
+ * IncorrectUsage at delivery: loud, never a silently dropped ignition; a
  * workflow subscription without a WorkflowIgniter does the same.
  * add() keeps boot-time additions after the compiled subscribers; duplicate
  * ids are ignored (first wins), like the core registry.
@@ -165,7 +165,7 @@ final class CompiledSubscriptionRegistry implements ISubscriptionRegistry {
       (new SubscriptionRegistrar($capture))->register_listener($listener);
     } elseif ($spec['kind'] === 'workflow') {
       if ($this->workflows === null) {
-        throw new \LogicException("Workflow subscription {$spec['id']} needs a WorkflowIgniter (tangible_ddd.workflow_igniter); none is configured.");
+        throw new \TangibleDDD\IncorrectUsage("Workflow subscription {$spec['id']} needs a WorkflowIgniter (tangible_ddd.workflow_igniter); none is configured.");
       }
       $this->workflows->register($this->listeners->get($spec['service']), $capture, (string) $spec['prefix']);
     } else {
@@ -179,7 +179,7 @@ final class CompiledSubscriptionRegistry implements ISubscriptionRegistry {
         default => $s,
       };
     }
-    return $this->built[$spec['id']] ?? throw new \LogicException(sprintf(
+    return $this->built[$spec['id']] ?? throw new \TangibleDDD\IncorrectUsage(sprintf(
       'Compiled subscription %s was not produced by SubscriptionRegistrar for %s (got: %s); the compile-time map and the registrar disagree.',
       $spec['id'], $spec['class'], implode(', ', array_map(fn (Subscriber $s) => $s->id, $capture->subscribers))
     ));

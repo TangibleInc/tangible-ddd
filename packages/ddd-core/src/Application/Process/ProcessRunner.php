@@ -141,7 +141,7 @@ use Throwable;
  * IDDDConfig (consumers' runtime-compiled containers autowire this class).
  * A null port resolves from HostDefaults on first use (per-consumer ones
  * through HostDefaults::for(), the store adapting the given repository); a
- * port that cannot be resolved when it is needed throws \LogicException.
+ * port that cannot be resolved when it is needed throws IncorrectUsage.
  *
  * Errors: lock failures surface as ProcessLockUnavailable (a 0.6
  * LockingException carrying the port's LockNotAcquired); a version-fence
@@ -393,7 +393,7 @@ final class ProcessRunner implements IProcessEntry, IWakeHandler, IStrandedScann
    */
   public function wake(WakeupIntent $intent): void {
     if ($intent->kind === WakeKind::Deliver) {
-      throw new \LogicException("ProcessRunner does not run Deliver wakes ({$intent->key})");
+      throw new \TangibleDDD\IncorrectUsage("ProcessRunner does not run Deliver wakes ({$intent->key})");
     }
     if ($intent->process_id === null) {
       throw new \InvalidArgumentException("Wakeup {$intent->key} has no process id");
@@ -1618,7 +1618,7 @@ final class ProcessRunner implements IProcessEntry, IWakeHandler, IStrandedScann
   private function store(): IProcessStore {
     return $this->resolved_store ??= $this->store
       ?? HostDefaults::for(IProcessStore::class, $this->config, $this->repository)
-      ?? throw new \LogicException(
+      ?? throw new \TangibleDDD\IncorrectUsage(
         'ProcessRunner has no ' . IProcessStore::class . ': pass one, or run on a host that provides one '
         . '(ddd-wp adapts the IProcessRepository at init).'
       );
@@ -1626,7 +1626,7 @@ final class ProcessRunner implements IProcessEntry, IWakeHandler, IStrandedScann
 
   private function lock(): IProcessLock {
     if ($this->resolved_lock === null) {
-      $lock = $this->lock ?? HostDefaults::get(IProcessLock::class) ?? throw new \LogicException(
+      $lock = $this->lock ?? HostDefaults::get(IProcessLock::class) ?? throw new \TangibleDDD\IncorrectUsage(
         'ProcessRunner has no ' . IProcessLock::class . ': pass one, or run on a host that provides one.'
       );
       $this->resolved_lock = $lock instanceof ReentrantProcessLock ? $lock : new ReentrantProcessLock($lock);
@@ -1637,7 +1637,7 @@ final class ProcessRunner implements IProcessEntry, IWakeHandler, IStrandedScann
   private function wakeups(): IWakeupScheduler {
     return $this->resolved_wakeups ??= $this->wakeups
       ?? HostDefaults::for(IWakeupScheduler::class, $this->config)
-      ?? throw new \LogicException(
+      ?? throw new \TangibleDDD\IncorrectUsage(
         'ProcessRunner has no ' . IWakeupScheduler::class . ' for timeouts and continuations: pass one, or run on a host that provides one.'
       );
   }
@@ -1645,7 +1645,7 @@ final class ProcessRunner implements IProcessEntry, IWakeHandler, IStrandedScann
   private function subscriptions(): ISubscriptionRegistry {
     return $this->resolved_subscriptions ??= $this->subscriptions
       ?? HostDefaults::get(ISubscriptionRegistry::class)
-      ?? throw new \LogicException(
+      ?? throw new \TangibleDDD\IncorrectUsage(
         'ProcessRunner has no ' . ISubscriptionRegistry::class . ' to register resumes and ignitions in: pass one, or run on a host that provides one.'
       );
   }

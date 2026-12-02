@@ -20,7 +20,7 @@ use TangibleDDD\Runtime\Support\Log;
  * Continue intent (discriminator `undo-repair-<UTC time>`) that the next
  * drain runs. Error behaviour: ProcessNotStranded from a guard,
  * ConcurrentProcessModification if the row moved between guard and save,
- * \LogicException without ports.
+ * IncorrectUsage without ports.
  */
 final class FailStrandedProcessHandler extends StrandedRepair implements ICommandHandler {
 

@@ -22,7 +22,7 @@ use TangibleDDD\Runtime\Scheduling\WakeupIntent;
  * - Continue → `{prefix}_process_continue` with ['process_id' => int]:
  *              as_enqueue_async_action when due now or earlier (0.6), else
  *              as_schedule_single_action at due_at.
- * - ResumeRetry, Deliver: LogicException (wave 3 kinds).
+ * - ResumeRetry, Deliver: IncorrectUsage (wave 3 kinds).
  *
  * Transitional gaps, all closed by the wave-3 intent table:
  * - schedule() does not require an open transaction (the AS insert runs on
@@ -101,7 +101,7 @@ final class ActionSchedulerWakeupScheduler implements IWakeupScheduler {
         $this->config->hook('process_continue'),
         ['process_id' => $i->process_id],
       ],
-      default => throw new \LogicException("Wake kind {$i->kind->value} is not supported by the transitional Action Scheduler wakeups (wave 3)"),
+      default => throw new \TangibleDDD\IncorrectUsage("Wake kind {$i->kind->value} is not supported by the transitional Action Scheduler wakeups (wave 3)"),
     };
   }
 }

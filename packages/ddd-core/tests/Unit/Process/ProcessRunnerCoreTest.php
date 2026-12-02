@@ -395,7 +395,7 @@ final class ProcessRunnerCoreTest extends TestCase {
   public function test_without_ports_the_runner_fails_loudly_on_first_use(): void {
     $bare = new ProcessRunner(new AcmeConfig());
 
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     $this->expectExceptionMessage('IProcessStore');
     $bare->start(new TwoStepProcess());
   }

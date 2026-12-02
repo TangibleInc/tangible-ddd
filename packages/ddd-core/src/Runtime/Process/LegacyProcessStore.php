@@ -23,7 +23,7 @@ use TangibleDDD\Runtime\Support\Log;
  *   the gate is the lock, not a unique constraint. A contended or failed
  *   lock throws LockNotAcquired and nothing is persisted. The lock is the
  *   given INamedLock, else HostDefaults' INamedLock; with neither, ignition
- *   throws \LogicException (an unguarded check-then-insert would reopen
+ *   throws IncorrectUsage (an unguarded check-then-insert would reopen
  *   bug 2).
  * - save()/touch() are NOT version-fenced (no version column): they return
  *   expectedVersion + 1 without checking, and version_of() is tracked per
@@ -56,7 +56,7 @@ final class LegacyProcessStore implements IProcessStore {
   }
 
   public function insert_ignited(LongProcess $p, string $processClass, string $eventId): IgnitionResult {
-    $lock = $this->lock ?? HostDefaults::get(INamedLock::class) ?? throw new \LogicException(
+    $lock = $this->lock ?? HostDefaults::get(INamedLock::class) ?? throw new \TangibleDDD\IncorrectUsage(
       'LegacyProcessStore needs an ' . INamedLock::class . ' to gate #[StartsOn] ignition: pass one, or provide one in HostDefaults.'
     );
     $name = 'ddd_ign_' . md5($this->consumer->prefix() . '|' . $processClass . '|' . $eventId);

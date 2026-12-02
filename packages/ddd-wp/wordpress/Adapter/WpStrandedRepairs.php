@@ -6,6 +6,7 @@ namespace TangibleDDD\WordPress\Adapter;
 
 use Psr\Log\LoggerInterface;
 use TangibleDDD\Application\Commands\ICommand;
+use TangibleDDD\Application\Process\Repair\RepairUnavailable;
 use TangibleDDD\Application\Process\Repair\FailStrandedProcess;
 use TangibleDDD\Application\Process\Repair\FailStrandedProcessHandler;
 use TangibleDDD\Application\Process\Repair\ResumeStrandedProcess;
@@ -35,7 +36,8 @@ use TangibleDDD\Runtime\SystemClock;
  *                     writes in one transaction under the lock
  *
  * A refusal (the lock is held, the row is not stranded, the version moved)
- * is core's ProcessNotStranded. The repairs only exist on schema v10.
+ * is core's ProcessNotStranded. The repairs only exist on schema v10: on a
+ * consumer below it, dispatch() throws core's RepairUnavailable.
  */
 final class WpStrandedRepairs {
 
@@ -54,7 +56,7 @@ final class WpStrandedRepairs {
 
   public function dispatch(ICommand $command): void {
     if (!WpSchema::is_v10($this->config)) {
-      throw new \LogicException("Consumer '{$this->config->prefix()}' has no stranded repairs (schema v10 not installed).");
+      throw new RepairUnavailable("Consumer '{$this->config->prefix()}' has no stranded repairs yet: its schema is below v10. The migration runs on the next request; ask again after it.");
     }
     $clock = $this->clock ?? HostDefaults::get(IClock::class) ?? new SystemClock();
     $ports = [

@@ -43,7 +43,7 @@ use TangibleDDD\Runtime\Process\IProcessEntry;
  * Error behaviour: \InvalidArgumentException for anything that is not a
  * listener / LongProcess, an event class that is neither an
  * IIntegrationEvent nor an interface, or #[StartsOn] without a static
- * from_event(); \LogicException for register_process() without a process
+ * from_event(); IncorrectUsage for register_process() without a process
  * entry.
  *
  * The register 3.5 sketch takes `ProcessRunner $runner`; CR-3 (ratified)
@@ -118,7 +118,7 @@ final class SubscriptionRegistrar {
     if (!is_subclass_of($processClass, LongProcess::class)) {
       throw new \InvalidArgumentException("$processClass must extend " . LongProcess::class);
     }
-    $entry = $this->processes ?? throw new \LogicException(
+    $entry = $this->processes ?? throw new \TangibleDDD\IncorrectUsage(
       "Cannot register $processClass: SubscriptionRegistrar was built without a process runner (IProcessEntry)."
     );
 

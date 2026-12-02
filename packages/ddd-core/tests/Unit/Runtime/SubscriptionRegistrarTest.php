@@ -185,7 +185,7 @@ final class SubscriptionRegistrarTest extends TestCase {
   }
 
   public function test_register_process_without_a_runner_is_a_logic_error(): void {
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     (new SubscriptionRegistrar($this->registry))->register_process(FulfilmentProcess::class);
   }
 

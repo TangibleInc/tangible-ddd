@@ -46,7 +46,7 @@ final class CoreStrandedRepairsTest extends TestCase {
     $repairs = new CoreStrandedRepairs(static fn () => null, 'TangibleDDD\\Nope\\ResumeStrandedProcess', 'TangibleDDD\\Nope\\FailStrandedProcess');
 
     self::assertFalse($repairs->available());
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     $repairs->resume(1);
   }
 

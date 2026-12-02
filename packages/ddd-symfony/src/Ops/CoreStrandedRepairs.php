@@ -51,11 +51,11 @@ final class CoreStrandedRepairs {
 
   private function build(string $class, int $processId, ?string $reason): object {
     if (!class_exists($class)) {
-      throw new \LogicException("$class does not exist (core's stranded repairs are not installed).");
+      throw new \TangibleDDD\IncorrectUsage("$class does not exist (core's stranded repairs are not installed).");
     }
     $params = (new \ReflectionClass($class))->getConstructor()?->getParameters() ?? [];
     if ($params === []) {
-      throw new \LogicException("$class takes no process id.");
+      throw new \TangibleDDD\IncorrectUsage("$class takes no process id.");
     }
 
     $names = array_map(static fn (\ReflectionParameter $p) => $p->getName(), $params);

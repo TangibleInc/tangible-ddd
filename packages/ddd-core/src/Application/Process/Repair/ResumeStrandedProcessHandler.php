@@ -21,7 +21,7 @@ use TangibleDDD\Runtime\Support\Log;
  * version), due now; `scheduled`: a Continue intent at the row's
  * step, due now. Keys carry a `repair-<UTC time>` nonce, so a second repair
  * later is a new intent. Error behaviour: ProcessNotStranded from a guard,
- * \LogicException without ports, storage failures propagate.
+ * IncorrectUsage without ports, storage failures propagate.
  */
 final class ResumeStrandedProcessHandler extends StrandedRepair implements ICommandHandler {
 

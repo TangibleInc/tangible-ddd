@@ -70,33 +70,16 @@ class IncorrectUsageTest extends TestCase {
   }
 
   /**
-   * Bare \LogicException throws the 0.7 code had when 0.6.12's rule was
-   * merged into it, as file => count. They predate the rule on that line of
-   * development. Whether each becomes an IncorrectUsage (an \Error, which
-   * catch (\Exception) and catch (\LogicException) no longer see) is an open
-   * 0.7 decision; until then this list may only shrink.
+   * The two throws the rule leaves alone, as file => count.
+   * - The in-memory process store of TangibleDDD\Testing guards a test
+   *   helper's own precondition and never runs in production.
+   * - MessengerHealthPass throws Symfony's container LogicException (a
+   *   different class, imported by name) at compile time, which is Symfony's
+   *   convention for a compiler pass rejecting configuration.
    */
-  private const PREDATING_THE_RULE = [
-    'packages/ddd-core/src/Application/BehaviourWorkflows/WorkflowIgniter.php' => 1,
-    'packages/ddd-core/src/Application/CommandHandlers/RetryDeliveryHandler.php' => 1,
-    'packages/ddd-core/src/Application/Process/LongProcess.php' => 1,
-    'packages/ddd-core/src/Application/Process/ProcessRunner.php' => 5,
-    'packages/ddd-core/src/Application/Process/Repair/StrandedRepair.php' => 3,
-    'packages/ddd-core/src/Defaults/Pdo/Internal/HandlerMiddleware.php' => 2,
-    'packages/ddd-core/src/Infra/Persistence/Shared/AggregateRootRepository.php' => 1,
-    'packages/ddd-core/src/Runtime/Delivery/SubscriptionRegistrar.php' => 1,
-    'packages/ddd-core/src/Runtime/Drain.php' => 1,
-    'packages/ddd-core/src/Runtime/Effects/RecordEffect.php' => 1,
-    'packages/ddd-core/src/Runtime/Outbox/OutboxAdministrationFor.php' => 1,
-    'packages/ddd-core/src/Runtime/Process/LegacyProcessStore.php' => 1,
+  private const LEFT_ALONE = [
     'packages/ddd-core/src/Testing/InMemoryProcessStore.php' => 1,
     'packages/ddd-symfony/src/DependencyInjection/Compiler/MessengerHealthPass.php' => 1,
-    'packages/ddd-symfony/src/Ops/CoreStrandedRepairs.php' => 2,
-    'packages/ddd-symfony/src/Runtime/CompiledSubscriptionRegistry.php' => 2,
-    'packages/ddd-symfony/src/Workflow/ReschedulesThroughWakeups.php' => 1,
-    'packages/ddd-wp/wordpress/Adapter/ActionSchedulerWakeupScheduler.php' => 1,
-    'packages/ddd-wp/wordpress/Adapter/WpStrandedRepairs.php' => 1,
-    'packages/ddd-wp/wordpress/Adapter/WpdbWakeupScheduler.php' => 1,
   ];
 
   public function test_the_framework_never_throws_a_bare_logic_exception(): void {
@@ -116,7 +99,7 @@ class IncorrectUsageTest extends TestCase {
 
     $offenders = [];
     foreach( $found as $path => $count ) {
-      $allowed = self::PREDATING_THE_RULE[$path] ?? 0;
+      $allowed = self::LEFT_ALONE[$path] ?? 0;
       if( $count > $allowed ) {
         $offenders[] = "$path: $count (allowed: $allowed)";
       }

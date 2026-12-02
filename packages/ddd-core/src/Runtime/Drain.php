@@ -147,7 +147,7 @@ final class Drain {
     try {
       $handler = $claim->intent->kind === WakeKind::Deliver ? $this->deliverWakes : $this->processWakes;
       if ($handler === null) {
-        throw new \LogicException("No wake handler for {$claim->intent->kind->value} wakes");
+        throw new \TangibleDDD\IncorrectUsage("No wake handler for {$claim->intent->kind->value} wakes");
       }
       $handler->wake($claim->intent);
 

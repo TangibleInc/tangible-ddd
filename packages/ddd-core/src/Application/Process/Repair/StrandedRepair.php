@@ -25,7 +25,7 @@ use TangibleDDD\Runtime\SystemClock;
  * prefix (HostDefaults::for with a ConsumerPrefix: IProcessStore,
  * IWakeupScheduler), else HostDefaults::get (IProcessLock, IClock,
  * ITransactionBoundary). A missing store, scheduler or lock is a
- * \LogicException naming the port.
+ * IncorrectUsage naming the port.
  *
  * Guards, in order, all before any write: the process lock is taken with a
  * zero wait (a worker holding it means the process is not stranded); the row
@@ -66,13 +66,13 @@ abstract class StrandedRepair {
    */
   protected function guarded(string $prefix, int $processId, ?int $expectedVersion, \Closure $repair): void {
     $consumer = new ConsumerPrefix($prefix);
-    $store = $this->store ?? HostDefaults::for(IProcessStore::class, $consumer) ?? throw new \LogicException(
+    $store = $this->store ?? HostDefaults::for(IProcessStore::class, $consumer) ?? throw new \TangibleDDD\IncorrectUsage(
       "No IProcessStore for consumer \"$prefix\": construct the repair handler with one, or run on a host that provides one."
     );
-    $wakeups = $this->wakeups ?? HostDefaults::for(IWakeupScheduler::class, $consumer) ?? throw new \LogicException(
+    $wakeups = $this->wakeups ?? HostDefaults::for(IWakeupScheduler::class, $consumer) ?? throw new \TangibleDDD\IncorrectUsage(
       "No IWakeupScheduler for consumer \"$prefix\": construct the repair handler with one, or run on a host that provides one."
     );
-    $lock = $this->lock ?? HostDefaults::get(IProcessLock::class) ?? throw new \LogicException(
+    $lock = $this->lock ?? HostDefaults::get(IProcessLock::class) ?? throw new \TangibleDDD\IncorrectUsage(
       'No ' . IProcessLock::class . ': construct the repair handler with one, or run on a host that provides one.'
     );
     $clock = $this->clock ?? HostDefaults::get(IClock::class) ?? new SystemClock();

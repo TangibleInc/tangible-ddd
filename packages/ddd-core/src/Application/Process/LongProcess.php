@@ -215,7 +215,7 @@ abstract class LongProcess extends Aggregate {
    */
   public function step_ref(string $purpose = ''): string {
     if ($this->id === null) {
-      throw new \LogicException('step_ref() needs a persisted process (no id yet)');
+      throw new \TangibleDDD\IncorrectUsage('step_ref() needs a persisted process (no id yet)');
     }
     $process = \TangibleDDD\Runtime\Ids\NameBasedUuid::v5(
       \TangibleDDD\Runtime\Ids\DeterministicCommandId::PROCESS_NAMESPACE,

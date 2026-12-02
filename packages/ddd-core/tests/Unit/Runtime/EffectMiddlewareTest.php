@@ -323,7 +323,7 @@ final class EffectMiddlewareTest extends TestCase {
   }
 
   public function test_record_effect_cannot_be_sent_by_hand(): void {
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     (new RecordEffect(new PurgeZone('z'), new EffectResult()))->send();
   }
 
