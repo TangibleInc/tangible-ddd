@@ -6,6 +6,8 @@
 #   DDD_MYSQL_HOST, DDD_MYSQL_PORT   use an existing MySQL 8.0 server instead of starting one.
 #                                    127.0.0.1/localhost are reached from containers via host-gateway.
 #   DDD_MYSQL_USER, DDD_MYSQL_PASSWORD   credentials for that server (default root / ddd).
+#   DDD_EXPECT_MARIADB               e.g. 11.4: the server at DDD_MYSQL_HOST is that MariaDB series (the
+#                                    WordPress path's MariaDB leg; wp-integration and conformance-wp only).
 #   DDD_DB_NAME                      database to create (default: unique per run). Always dropped first.
 #   DDD_KEEP_DB=1                    keep the database after the run.
 #   WP_TESTS_ABSPATH                 host directory WordPress is downloaded into (default: a cache dir).
@@ -122,7 +124,8 @@ h_run() {
     -e WP_TESTS_DB_NAME="$DB_NAME" -e WP_TESTS_DB_USER="$DB_USER" \
     -e WP_TESTS_DB_PASSWORD="$DB_PASSWORD" -e WP_TESTS_DB_HOST="$DB_HOST_IN_CONTAINER" \
     -e WP_TESTS_ABSPATH=/var/www/html/ \
-    -e DDD_EXPECT_MYSQL="${DDD_EXPECT_MYSQL:-8.0}" -e DDD_WP_DEBUG="${DDD_WP_DEBUG:-}" \
+    -e DDD_EXPECT_MYSQL="${DDD_EXPECT_MYSQL:-8.0}" -e DDD_EXPECT_MARIADB="${DDD_EXPECT_MARIADB:-}" \
+    -e DDD_WP_DEBUG="${DDD_WP_DEBUG:-}" \
     "${mounts[@]}" -w "$workdir" "$WP_CLI_IMAGE" "$@"
 }
 

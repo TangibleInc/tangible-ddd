@@ -166,7 +166,8 @@ The 0.6 API keeps its names: `get_id()`, `get_event_class()`, `get_command()`, `
   - beside any 0.6.2 to 0.6.7 copy, in either load order;
   - beside the same 0.7.0 in another plugin;
   - with `tangible-ddd` activated as a plugin.
-- MySQL 8 and Postgres 16 are claimed. MariaDB is not claimed and not tested.
+- MySQL 8 and Postgres 16 are claimed. MariaDB 11.4 is tested for the WordPress path (`wp-integration` and `conformance-wp` in the full gate). MariaDB is not claimed for `TangibleDDD\Defaults\Pdo`.
+- Fixed before release: on MariaDB, appending a unique integration event through `WpdbOutboxStore` failed with a SQL syntax error (`CAST(… AS JSON)` is MySQL-only). The store now compares payloads with `JSON_EQUALS()` on MariaDB, which needs MariaDB 10.7 or newer.
 - `ddd-core` and `ddd-wp` from different plugins or versions: unsupported. The winner always serves both from its own copy, and `replace` keeps them out of a single vendor tree.
 - `TangibleDDD\Defaults\Pdo` under WordPress: unsupported. `ddd-wp` never uses it.
 - 0.1.x anywhere, and any 0.2.x copy beside a 0.6+ consumer: unsupported, and reported rather than silent.
