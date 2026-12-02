@@ -8,7 +8,8 @@
 #                         and the harnesses wp-integration, conformance-wp, core-pdo
 #                         (PDO adapters + PDO conformance in both prepare modes + the
 #                         two-process example) and compat (loader 7.2 + rollback 7.3),
-#                         then wp-integration and conformance-wp again on MariaDB.
+#                         then wp-integration and conformance-wp again on MariaDB,
+#                         then wp-integration on the WordPress floor (6.6, ADR 0021).
 #                         About 15-20 minutes (11.5 on an M-series Mac with warm caches).
 #
 # Also as `composer gate` / `composer gate:quick`.
@@ -77,6 +78,8 @@ conformance() { (cd packages/ddd-conformance && rm -rf vendor/tangible && compos
 symfony()     { (cd packages/ddd-symfony && rm -rf vendor/tangible var/cache && composer install -q --no-interaction && vendor/bin/phpunit); }
 # Database names must be [A-Za-z0-9_]: wp-integration -> gate_<pid>_wp_integration.
 harness()     { DDD_DB_NAME="${RUN_ID}_${1//-/_}" bash tests/harness/run.sh "$1"; }
+# The same harness section on the floor WordPress release (WP_FLOOR_VERSION in refs.lock).
+harness_floor() { DDD_WP_FLOOR=1 harness "$1"; }
 # The same harness section against MariaDB instead of MySQL.
 harness_maria() {
   DDD_MYSQL_HOST="${DDD_MARIADB_HOST:-127.0.0.1}" DDD_MYSQL_PORT="${DDD_MARIADB_PORT:-33307}" \
@@ -104,6 +107,7 @@ if [ "$MODE" = full ]; then
   step compat         harness compat
   step wp-integration-maria harness_maria wp-integration
   step conformance-wp-maria harness_maria conformance-wp
+  step wp-integration-floor harness_floor wp-integration
 fi
 
 failed=0

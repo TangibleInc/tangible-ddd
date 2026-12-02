@@ -7,6 +7,7 @@
  * Author: Tangible
  * Author URI: https://tangible.one
  * License: MIT
+ * Requires at least: 6.6
  * Requires PHP: 8.2
  *
  * Version-negotiation loader — mirrors Action Scheduler's multi-copy coexistence

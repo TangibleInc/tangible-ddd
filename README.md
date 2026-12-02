@@ -23,7 +23,7 @@ the GitHub monorepo root installs the WordPress bundle, not `ddd-symfony`.
 ### Requirements
 
 - PHP 8.2 or newer
-- WordPress with Action Scheduler (`woocommerce/action-scheduler`, installed by Composer)
+- WordPress 6.6 or newer (tested on 6.6 and the current release; ADR 0021), with Action Scheduler (`woocommerce/action-scheduler`, installed by Composer)
 - MySQL 8, or MariaDB 11.4 (the two servers the WordPress path is tested on)
 - A Symfony Dependency Injection container for each top-level consumer
 
@@ -261,6 +261,7 @@ every red step.
 | `core-pdo` (full) | PDO adapters + every scenario on the PDO host in both prepare modes + the two-process example | MySQL 8.0 |
 | `compat` (full) | cs, release artifact, loader cases (7.2) and rollback against real 0.6.2/0.6.5/0.6.6 installs (7.3) | Docker, MySQL 8.0, datastream, network |
 | `wp-integration-maria`, `conformance-wp-maria` (full) | the two WordPress suites again, on MariaDB | Docker, MariaDB 11.4, datastream |
+| `wp-integration-floor` (full) | the WordPress integration suite on the floor release (`WP_FLOOR_VERSION`, ADR 0021) | Docker, MySQL 8.0, datastream |
 
 **Environment for the full gate.**
 

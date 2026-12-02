@@ -24,6 +24,10 @@ REPO_ROOT="$(cd "$HARNESS_DIR/../.." && pwd)"
 
 # shellcheck source=../refs.lock
 . "$HARNESS_DIR/refs.lock"
+# DDD_WP_FLOOR=1 runs the section on the floor release instead of the current one.
+if [ "${DDD_WP_FLOOR:-0}" = 1 ]; then
+  WP_VERSION="$WP_FLOOR_VERSION"
+fi
 
 RUN_ID="$(date +%Y%m%d%H%M%S)_$$"
 H_MYSQL_CONTAINER=""
