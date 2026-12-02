@@ -4,6 +4,7 @@
  * container with mysqli (no mysql client dependency, no WordPress).
  *
  *   php db.php server               wait for the server; print it; refuse anything but MySQL DDD_EXPECT_MYSQL
+ *                                   (or, when DDD_EXPECT_MARIADB is set, anything but that MariaDB series)
  *   php db.php create               DROP + CREATE WP_TESTS_DB_NAME, then assert it holds zero tables
  *   php db.php drop                 DROP WP_TESTS_DB_NAME
  *   php db.php assert-tables FILE   every table named in FILE (one per line, {prefix} expanded) exists
@@ -62,9 +63,18 @@ switch ($cmd) {
     case 'server':
         $db = connect((int) (getenv('DDD_DB_WAIT') ?: 120));
         $version = (string) $db->query('SELECT VERSION()')->fetch_row()[0];
-        echo "server: MySQL {$version}\n";
+        echo "server: {$version}\n";
+        // The MariaDB leg of the WordPress path (register section 2, O2 as
+        // amended 2026-12-02): DDD_EXPECT_MARIADB names the expected series.
+        $maria = (string) getenv('DDD_EXPECT_MARIADB');
+        if ($maria !== '') {
+            if (stripos($version, 'mariadb') === false || !str_starts_with($version, $maria . '.')) {
+                fail("server is {$version}, expected MariaDB {$maria}.x");
+            }
+            break;
+        }
         if (stripos($version, 'mariadb') !== false) {
-            fail("{$version} is MariaDB, which is not a claimed target (register section 2)");
+            fail("{$version} is MariaDB; set DDD_EXPECT_MARIADB to run the MariaDB leg (register section 2)");
         }
         $expect = (string) (getenv('DDD_EXPECT_MYSQL') ?: '8.0');
         if (!str_starts_with($version, $expect . '.')) {

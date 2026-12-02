@@ -7,7 +7,8 @@
 #   tools/gate.sh full    quick + every database-backed suite: ddd-symfony on Postgres,
 #                         and the harnesses wp-integration, conformance-wp, core-pdo
 #                         (PDO adapters + PDO conformance in both prepare modes + the
-#                         two-process example) and compat (loader 7.2 + rollback 7.3).
+#                         two-process example) and compat (loader 7.2 + rollback 7.3),
+#                         then wp-integration and conformance-wp again on MariaDB.
 #                         About 15-20 minutes (11.5 on an M-series Mac with warm caches).
 #
 # Also as `composer gate` / `composer gate:quick`.
@@ -16,6 +17,9 @@
 #   - Docker (the harnesses run WordPress in a pinned PHP 8.2 image), git, composer.
 #   - MySQL 8.0 reachable at DDD_MYSQL_HOST:DDD_MYSQL_PORT (default 127.0.0.1:33306,
 #     root / DDD_MYSQL_PASSWORD=ddd). Every run creates and drops its own databases.
+#   - MariaDB 11.4 reachable at DDD_MARIADB_HOST:DDD_MARIADB_PORT (default
+#     127.0.0.1:33307, root / DDD_MARIADB_PASSWORD=ddd), for the WordPress path only:
+#     many WordPress hosts run MariaDB. core-pdo stays MySQL-only (register section 2).
 #   - Postgres 16 reachable through DDD_SF_PG_URL (default
 #     pgsql://postgres:ddd@127.0.0.1:55432/<unique per run>).
 #   - Read access to TangibleInc/tangible-datastream (pinned in tests/harness/refs.lock)
@@ -73,6 +77,12 @@ conformance() { (cd packages/ddd-conformance && rm -rf vendor/tangible && compos
 symfony()     { (cd packages/ddd-symfony && rm -rf vendor/tangible var/cache && composer install -q --no-interaction && vendor/bin/phpunit); }
 # Database names must be [A-Za-z0-9_]: wp-integration -> gate_<pid>_wp_integration.
 harness()     { DDD_DB_NAME="${RUN_ID}_${1//-/_}" bash tests/harness/run.sh "$1"; }
+# The same harness section against MariaDB instead of MySQL.
+harness_maria() {
+  DDD_MYSQL_HOST="${DDD_MARIADB_HOST:-127.0.0.1}" DDD_MYSQL_PORT="${DDD_MARIADB_PORT:-33307}" \
+  DDD_MYSQL_USER="${DDD_MARIADB_USER:-root}" DDD_MYSQL_PASSWORD="${DDD_MARIADB_PASSWORD:-ddd}" \
+  DDD_EXPECT_MARIADB="${DDD_EXPECT_MARIADB:-11.4}" harness "$1"
+}
 
 composer install -q --no-interaction >"$LOGS/composer-install.log" 2>&1 || { echo "composer install failed: $LOGS/composer-install.log"; exit 1; }
 
@@ -92,6 +102,8 @@ if [ "$MODE" = full ]; then
   step conformance-wp harness conformance-wp
   step core-pdo       harness core-pdo
   step compat         harness compat
+  step wp-integration-maria harness_maria wp-integration
+  step conformance-wp-maria harness_maria conformance-wp
 fi
 
 failed=0

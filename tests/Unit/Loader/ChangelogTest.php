@@ -44,6 +44,6 @@ final class ChangelogTest extends TestCase
         $this->assertStringContainsString('### Migrating a WordPress plugin from 0.6.x', $text);
         $this->assertStringContainsString('Keep requiring `tangible/ddd`', $text);
         $this->assertStringContainsString('wp ddd drain --before-rollback', $text);
-        $this->assertStringContainsString('MariaDB is not claimed', $text);
+        $this->assertStringContainsString('MariaDB 11.4 is tested for the WordPress path', $text);
     }
 }

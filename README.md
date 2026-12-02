@@ -24,7 +24,7 @@ the GitHub monorepo root installs the WordPress bundle, not `ddd-symfony`.
 
 - PHP 8.2 or newer
 - WordPress with Action Scheduler (`woocommerce/action-scheduler`, installed by Composer)
-- MySQL 8 (MariaDB is not a claimed target)
+- MySQL 8, or MariaDB 11.4 (the two servers the WordPress path is tested on)
 - A Symfony Dependency Injection container for each top-level consumer
 
 ### Install and wire
@@ -260,6 +260,7 @@ every red step.
 | `conformance-wp` (full) | every scenario on the WordPress host | Docker, MySQL 8.0, datastream |
 | `core-pdo` (full) | PDO adapters + every scenario on the PDO host in both prepare modes + the two-process example | MySQL 8.0 |
 | `compat` (full) | cs, release artifact, loader cases (7.2) and rollback against real 0.6.2/0.6.5/0.6.6 installs (7.3) | Docker, MySQL 8.0, datastream, network |
+| `wp-integration-maria`, `conformance-wp-maria` (full) | the two WordPress suites again, on MariaDB | Docker, MariaDB 11.4, datastream |
 
 **Environment for the full gate.**
 
@@ -269,11 +270,15 @@ every red step.
   server through `DDD_PDO_HOST`/`DDD_PDO_PORT`/`DDD_PDO_USER`/`DDD_PDO_PASSWORD`/
   `DDD_PDO_DATABASE` (same defaults). The harnesses can also start their own pinned
   MySQL container if `DDD_MYSQL_HOST` is unset; see `tests/harness/lib/common.sh`.
+- MariaDB 11.4 at `DDD_MARIADB_HOST:DDD_MARIADB_PORT` (default `127.0.0.1:33307`,
+  user `root`, password `DDD_MARIADB_PASSWORD`, default `ddd`), for the two
+  WordPress suites only. The PDO host is not tested on MariaDB.
 - Postgres 16 through `DDD_SF_PG_URL` (default
   `pgsql://postgres:ddd@127.0.0.1:55432/<unique>`).
 - Every run creates and drops its own databases, so several gates can share one
   server. Throwaway local servers:
-  `docker run -d --name ddd-mysql8 -e MYSQL_ROOT_PASSWORD=ddd -p 33306:3306 mysql:8.0` and
+  `docker run -d --name ddd-mysql8 -e MYSQL_ROOT_PASSWORD=ddd -p 33306:3306 mysql:8.0`,
+  `docker run -d --name ddd-mariadb11 -e MARIADB_ROOT_PASSWORD=ddd -p 33307:3306 mariadb:11.4` and
   `docker run -d --name ddd-pg16 -e POSTGRES_PASSWORD=ddd -p 55432:5432 postgres:16`.
   Test data only, so durability settings such as `fsync` can be off.
 - **`.reference/tangible-datastream`** is optional for the quick gate: the root

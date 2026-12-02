@@ -9,6 +9,8 @@
 > - **Wave 4.** CR-W4CE-1..10, CR-W4P-1..7, CR-PDO4-1..6, CR-PDOC4-1, CR sf-a-1..7, sf-b-1..6, sf-conf4-1..4, CR-WPC4-1..6, CR-W4C4-1..6 and PK4-1..3 are ratified as merged (wave5-notes, "Wave 4"). This revision applies two of them to the text: **CR-W4C4-1** adds three D3 ids to section 4 (47 ids now) and to the section 8 wave-4 lists; **CR-WPC4-6** records the 7.3 rollback suite (section 7.3). Also from wave 4: by-reference integration actions on wp are N-only and drained before a rollback (CR-WPC4-2, section 3.6).
 > - **Wave 5.** The house-style rename is merged at `1b5ffe3` ([naming/table.json](naming/table.json), [naming/naming.md](naming/naming.md)). Signatures and prose in this register still use the names that applied when it was written, and the table maps them (for example `insertIgnited` → `insert_ignited`, `Drain::runOnce` → `run_once`). Wave 5 closes the TXP process-kernel demands, and adds a coordinator decision for wp: a DDD-registered listener gets one attempt by default (0.6 parity) and opts in to the 5.1 handler budget. Its rulings are recorded in wave5-notes. The wave-5 close-out adds the six wave-5 ids to section 4 (53 ids now) and a "Wave 5" entry to section 8.
 
+> **Revision 2026-12-02 (MariaDB).** The operator reversed O2 for the WordPress path. MariaDB 11.4 is now a tested target of ddd-wp: the gate runs `wp-integration` and `conformance-wp` on it as well as on MySQL 8.0. Reason: the plugins that depend on the library run on MariaDB in practice (the LMS monorepo's own environment does), and the first run against it found a MySQL-only statement in `WpdbOutboxStore::append()` (`CAST(… AS JSON)`), which broke every unique integration event. `Defaults/Pdo` stays MySQL-only. Sections 0, 2, 7 and the O2 row are updated; earlier revision notes are left as written.
+
 - Status: wave-0 output, 2026-10-01, revised the same day per the rulings. It is the single reference that wave 1-4 authors build against. A change to anything marked **frozen** needs a register edit before the code edit.
 - Source: `/Users/titustc/tgbl/repos/tangible-ddd`, branch `extraction/ddd-packages`, pinned `598858c` (0.6.6). All `path:line` citations are against that tree.
 - Inputs: the wave-0 reports [A core boundary](wave0/A-core-boundary.md), [B WordPress compatibility](wave0/B-wordpress-compat.md), [C durable execution](wave0/C-durable-execution.md), [D consumer inventory](wave0/D-consumer-inventory.md), [E Symfony host](wave0/E-symfony-host.md), [F packaging and harness](wave0/F-packaging-harness.md); the TXP working spec `txp/.docs/specs/tangible-ddd-extraction.md` (and its 2026-09-30 review, findings 1-9); TXP `module-map.md` (D1-D14, slice list); the binding [coordinator rulings](coordinator-rulings-wave0.md) on the code-truth and host-feasibility reviews.
@@ -16,7 +18,7 @@
 ## 0. Fixed operator decisions (not re-opened here)
 
 1. No bundled MySQL runtime, worker daemon or migration framework in core. The host passes its own connection (the "`$db` conn somewhere"). Core ships ports, in-memory doubles, one thin PDO adapter set that takes that connection, plain schema SQL, and a `runOnce()` drain the host schedules from cron or end of request. This supersedes spec M3a and review finding 4.
-2. MySQL 8 is tested. MariaDB is not a claimed target and gets no test leg, gating or otherwise. Postgres is tested through ddd-symfony only.
+2. MySQL 8 is tested. MariaDB 11.4 is tested for the WordPress path only (amended 2026-12-02; it was unclaimed with no test leg before). Postgres is tested through ddd-symfony only.
 3. The three verified bugs are fixed on the extraction branch. A 0.6.x hotfix branch is prepared but not released.
 4. Tactician stays. Existing WordPress consumers keep working during migration.
 5. Nothing is published, tagged or deployed. No consumer dependency changes.
@@ -148,11 +150,11 @@ The 18 whole-file moves to wp keep their FQCNs (A section 3.8): `TangibleFieldsR
 |---|---|---|---|---|
 | ddd-core (portable) | >=8.2 | 8.2, 8.4 | none | unit suite without `wp-stubs.php`; clean-install script |
 | ddd-core `Defaults/Pdo` | >=8.2, `ext-pdo` + `ext-pdo_mysql` (host) | 8.2 | **MySQL 8.0** (gating), MySQL 8.4 (optional, non-gating); InnoDB, utf8mb4, DYNAMIC rows | `tests/Pdo` + two-process drain script on Docker `mysql:8.0` (and `mysql:8.4` when the optional leg runs); the conformance suite runs a second time with `PDO::ATTR_EMULATE_PREPARES = true` |
-| ddd-wp | >=8.2 | 8.2, 8.4 | **MySQL 8.0 via wpdb** (gating), 8.4 optional, non-gating | legacy unit suite + WP 7.1.2 integration on Docker MySQL, fresh DB per run |
+| ddd-wp | >=8.2 | 8.2, 8.4 | **MySQL 8.0 via wpdb** (gating), 8.4 optional, non-gating; **MariaDB 11.4 via wpdb** (gating in `tools/gate.sh full`; unique integration events need 10.7 or newer for `JSON_EQUALS`) | legacy unit suite + WP 7.1.2 integration on Docker MySQL, fresh DB per run; the integration and conformance suites again on MariaDB |
 | ddd-symfony | >=8.2 (Symfony 7.4) | 8.2, 8.4 | **Postgres 16** (gating), 17 optional, non-gating; direct (non-pooled) connection for workers | kernel + integration suite on Docker `postgres:16` |
 | tangible/ddd (root) | >=8.2 | 8.2, 8.4 | as ddd-wp | everything above that ships in the artifact, plus loader and compat fixtures |
 
-Not claimed, and no test leg of any kind: **MariaDB** (any package; O2 rejected). Also not claimed: Postgres through `Defaults/Pdo`, any other PDO driver, PgBouncer transaction pooling or a Neon `-pooler` endpoint for ddd-symfony workers, PHP 8.1. The `Defaults/Pdo` README says "MySQL 8 tested; other drivers untested". ddd-wp adds no MySQL-8-only syntax to the WP path without a register entry.
+Not claimed, and no test leg of any kind: **MariaDB through `Defaults/Pdo`** (its upserts use MySQL 8 row aliases, which MariaDB rejects) and MariaDB series other than 11.4 on the WordPress path. Also not claimed: Postgres through `Defaults/Pdo`, any other PDO driver, PgBouncer transaction pooling or a Neon `-pooler` endpoint for ddd-symfony workers, PHP 8.1. The `Defaults/Pdo` README says "MySQL 8 tested; other drivers untested". ddd-wp adds no MySQL-8-only syntax to the WP path without a register entry.
 
 ---
 
@@ -655,7 +657,8 @@ N = the extraction branch root distribution (0.7.0). P = tangible-ddd activated 
 | `tangible/ddd` + `tangible/ddd-core` in one vendor tree | impossible (`replace`) |
 | `Defaults/Pdo` under WordPress | refused at ddd-wp boot (B24) |
 | 0.1.x anywhere; the reporting 0.2 feature branch with any 0.6+ consumer | unsupported by decision (redeclare fatal / silent mixed load of removed classes, detected by `load.v0-2-negative`) |
-| MariaDB | not claimed; no test leg |
+| MariaDB 11.4 under WordPress | tested (`wp-integration`, `conformance-wp`) |
+| MariaDB through `Defaults/Pdo` | not claimed; no test leg |
 | ddd-symfony workers on a pooled Postgres endpoint | unsupported; boot warning |
 
 ---
@@ -768,7 +771,7 @@ Each has a recommended default. Ruled 2026-10-01: defaults accepted except O1 an
 | # | Decision | Recommended default / ruling |
 |---|---|---|
 | O1 | Ship the version-unique loader entry (D-2) on the prepared 0.6.7 hotfix branch too? | **Ruled: no.** The loader entry lands on the extraction branch only; the hotfix diff stays the three fixes, the stub, the yaml require and tests. |
-| O2 | Add a non-gating MariaDB 10.11 smoke leg for ddd-wp? | **Ruled: no.** The operator chose MySQL only; MariaDB is not claimed and has no test leg of any kind. |
+| O2 | Add a non-gating MariaDB 10.11 smoke leg for ddd-wp? | **Ruled: no** on 2026-10-01 (MySQL only). **Reversed 2026-12-02:** MariaDB 11.4 gets a gating leg for ddd-wp in `tools/gate.sh full`; see the revision note at the top. |
 | O3 | Buffer reset timing in `DomainEventsPublishMiddleware` (reset at start only, `:15-18`, A F-17) | Also reset in `finally` on failure, after `CorrelationMiddleware` has read `published()` for the audit row. |
 | O4 | Touches indexing (`IFactObserver`) outside WP | Not wired in sf or pdo (`NullFactObserver`); nobody in D1-D14 asks for it. |
 | O5 | `RetryDeliveryCommand` on `accepted`/`completed` rows | Refuse unless `force: true`; refuse leased rows always. |

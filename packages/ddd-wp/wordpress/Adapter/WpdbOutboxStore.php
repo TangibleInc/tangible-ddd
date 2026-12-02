@@ -93,11 +93,12 @@ final class WpdbOutboxStore implements IOutboxStore, IReportsClaimDeadLetters {
       // Before the v10 migration ran there is no claim_token column; the
       // 0.6 lock column alone marks a leased row then.
       $unclaimed = WpSchema::is_v10($this->config) ? 'claim_token IS NULL AND ' : '';
+      $same_payload = self::same_json_sql($db);
       $cancelled = $db->query($db->prepare(
         "UPDATE `{$this->outbox()}` SET status = 'cancelled'
          WHERE event_type = %s AND status = 'pending' AND is_unique = 1
            AND {$unclaimed}(locked_until IS NULL OR locked_until <= %s)
-           AND payload = CAST(%s AS JSON)",
+           AND {$same_payload}",
         $r->event_type,
         $now,
         (string) $signature
@@ -373,5 +374,19 @@ final class WpdbOutboxStore implements IOutboxStore, IReportsClaimDeadLetters {
 
   private static function db(): \wpdb {
     return $GLOBALS['wpdb'];
+  }
+
+  /**
+   * "The payload column holds the same JSON document as the %s placeholder",
+   * compared as documents (key order and whitespace do not matter).
+   *
+   * MySQL compares its native JSON type with `= CAST(… AS JSON)`. MariaDB has
+   * no JSON cast (its JSON type is text with a validity check) and compares
+   * documents with JSON_EQUALS(), available from MariaDB 10.7.
+   */
+  private static function same_json_sql(\wpdb $db): string {
+    return stripos((string) $db->db_server_info(), 'mariadb') !== false
+      ? 'JSON_EQUALS(payload, %s)'
+      : 'payload = CAST(%s AS JSON)';
   }
 }
