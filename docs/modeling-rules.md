@@ -59,8 +59,9 @@ layer does not matter.
 ### DDD-L1: The domain depends on nothing outside itself
 
 Code in the Domain layer references only the consumer's own Domain code, the
-`TangibleDDD\Domain` contracts, PHP itself, and the pure libraries the
-consumer lists. It does not reference the consumer's Application, Infra, or
+`TangibleDDD\Domain` contracts, `TangibleDDD\IncorrectUsage` (the programming
+error any layer may throw, [ADR 0018](adr/0018-incorrect-usage-is-an-error.md)),
+PHP itself, and the pure libraries the consumer lists. It does not reference the consumer's Application, Infra, or
 adapter code, WordPress functions or classes, or persistence libraries.
 
 A **pure library** does its work in memory: it has no WordPress, I/O, or
@@ -134,7 +135,10 @@ integration event.
 - **Why:** a command that sends a command hides a second unit of work inside
   the first, and nests transactions and correlation in ways the middleware
   does not model.
-- **Enforced by:** Phan (planned).
+- **Enforced by:** Runtime — `CorrelationMiddleware` throws
+  `CommandDispatchedInsideCommand`, an `IncorrectUsage` (`\Error`), so a
+  surrounding `catch (\Exception)` cannot hide it ([ADR 0018](adr/0018-incorrect-usage-is-an-error.md)).
+  Phan (planned) for the static case.
 
 ### DDD-M2: Queries only read
 
