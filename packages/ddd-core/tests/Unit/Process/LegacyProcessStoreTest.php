@@ -96,7 +96,7 @@ final class LegacyProcessStoreTest extends TestCase {
   public function test_without_a_named_lock_ignition_fails_loudly(): void {
     $store = new LegacyProcessStore($this->repo, new StaticConsumerIdentity('acme'));
 
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     $this->expectExceptionMessage(INamedLock::class);
     $store->insert_ignited($this->ignitable(), IgnitedProcess::class, self::EVENT_ID);
   }

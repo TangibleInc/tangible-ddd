@@ -50,7 +50,7 @@ final class RecordEffect extends SelfHandlingCommand implements ITransactionalCo
   }
 
   public function send(): mixed {
-    throw new \LogicException('RecordEffect is dispatched by EffectMiddleware only; send the effect command itself.');
+    throw new \TangibleDDD\IncorrectUsage('RecordEffect is dispatched by EffectMiddleware only; send the effect command itself.');
   }
 
   protected function handle(): EffectResult {

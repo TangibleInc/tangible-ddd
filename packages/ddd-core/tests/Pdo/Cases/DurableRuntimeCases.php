@@ -230,7 +230,7 @@ abstract class DurableRuntimeCases extends PdoTestCase {
     };
     $rt = $this->runtime($services);
     self::assertSame('placed 9', $rt->bus()->handle(new PlaceOrder(9)), 'built-in services resolve before the host container');
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     $rt->bus()->handle(new Ping('nobody'));
   }
 

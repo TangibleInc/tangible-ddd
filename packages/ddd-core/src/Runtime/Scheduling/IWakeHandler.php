@@ -16,7 +16,7 @@ namespace TangibleDDD\Runtime\Scheduling;
  * claimed intent with backoff (IWakeupScheduler::retry_later); inside wake()
  * the runner never schedules a second ResumeRetry of its own, so a wake is
  * re-queued exactly once. A kind the handler does not run throws
- * \LogicException.
+ * IncorrectUsage.
  */
 interface IWakeHandler {
 

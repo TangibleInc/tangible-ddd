@@ -21,7 +21,7 @@ use TangibleDDD\Runtime\Outbox\OutboxRowNotFound;
  * unforced, any row that is not pending/dlq (O5; 0.6 reset any row).
  *
  * Error behaviour: OutboxRowNotFound for an unknown id;
- * OutboxAdministrationRefused per retry(); \LogicException when the
+ * OutboxAdministrationRefused per retry(); IncorrectUsage when the
  * administration has no integer ids (not IOutboxRowIds).
  */
 final class RetryDeliveryHandler implements ICommandHandler {
@@ -34,7 +34,7 @@ final class RetryDeliveryHandler implements ICommandHandler {
         }
         $admin = OutboxAdministrationFor::prefix($command->consumer_prefix, $this->administration);
         if (! $admin instanceof IOutboxRowIds) {
-            throw new \LogicException(get_class($admin) . ' has no integer outbox ids; RetryDeliveryCommand needs an ' . IOutboxRowIds::class);
+            throw new \TangibleDDD\IncorrectUsage(get_class($admin) . ' has no integer outbox ids; RetryDeliveryCommand needs an ' . IOutboxRowIds::class);
         }
 
         $event_id = $admin->event_id_of($command->outbox_id)

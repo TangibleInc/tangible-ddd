@@ -31,7 +31,7 @@ use TangibleDDD\Runtime\SystemClock;
  *                 (enqueued async when due now or earlier, as 0.6 did)
  * - ResumeRetry → `{prefix}_ddd_wakeup`       ['key' => idempotency key]
  *                 (no 0.6 callback: lost on rollback, like redeliveries)
- * - Deliver     → LogicException: wp handler retries go through the
+ * - Deliver     → IncorrectUsage: wp handler retries go through the
  *                 `{prefix}_ddd_redeliver` hook (WpLedgeredDelivery), not intents.
  *
  * Row lifecycle: pending → firing (begin(), the AS callback is running the
@@ -422,7 +422,7 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
   /** @return array{0: string, 1: array<string, int|string>} */
   public function projection(WakeupIntent $i): array {
     if ($i->kind === WakeKind::Deliver) {
-      throw new \LogicException("Wake kind deliver is not an intent on WordPress: handler retries use the {$this->config->hook('ddd_redeliver')} hook");
+      throw new \TangibleDDD\IncorrectUsage("Wake kind deliver is not an intent on WordPress: handler retries use the {$this->config->hook('ddd_redeliver')} hook");
     }
     if ($i->process_id === null) {
       throw new \InvalidArgumentException("Wakeup {$i->key} has no process id");

@@ -90,7 +90,7 @@ final class RemoveAndConflictTest extends TestCase {
     try {
       $repo->remove($invite);
       self::fail('expected the missing delete() to be refused');
-    } catch (\LogicException $e) {
+    } catch (\TangibleDDD\IncorrectUsage $e) {
       self::assertStringContainsString('delete()', $e->getMessage());
     }
     self::assertSame([], $uow->drain(), 'nothing harvested for a removal that did not happen');

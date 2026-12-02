@@ -406,7 +406,7 @@ final class ProcessRunnerWave3Test extends TestCase {
   }
 
   public function test_wake_refuses_a_deliver_intent(): void {
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     $this->runner->wake(new WakeupIntent(WakeKind::Deliver, 'acme', null, null, null, $this->clock->now(), 'deliver:x'));
   }
 

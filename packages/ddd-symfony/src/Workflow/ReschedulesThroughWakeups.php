@@ -37,7 +37,7 @@ trait ReschedulesThroughWakeups {
   }
 
   protected function reschedule(BehaviourWorkflow $workflow, int $delay_seconds): void {
-    $continuations = $this->continuations ?? throw new \LogicException(sprintf(
+    $continuations = $this->continuations ?? throw new \TangibleDDD\IncorrectUsage(sprintf(
       '%s reschedules through the wakeup scheduler but has no WorkflowContinuations (autowire it, or call use_continuations())', static::class
     ));
     $continuations->schedule(static::class, $workflow, $delay_seconds);

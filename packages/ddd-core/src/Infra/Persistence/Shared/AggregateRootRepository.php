@@ -23,7 +23,7 @@ use TangibleDDD\Domain\Shared\IRecordsDomainEvents;
  * then delete(), then the harvest, so a root that records a fact as it goes
  * away (InviteRevoked, MemberLeft) publishes it with the removal. delete()
  * is not abstract, so a 0.6-era subclass keeps compiling; the default
- * refuses with a \LogicException before anything is harvested.
+ * refuses with a IncorrectUsage before anything is harvested.
  */
 abstract class AggregateRootRepository {
 
@@ -47,7 +47,7 @@ abstract class AggregateRootRepository {
    * Delete, then harvest the events the root recorded on its way out.
    *
    * @throws TypeMismatchException when $aggregate is not of aggregate_class()
-   * @throws \LogicException when the repository does not override delete()
+   * @throws IncorrectUsage when the repository does not override delete()
    */
   final public function remove(IRecordsDomainEvents $aggregate): void {
     $this->check($aggregate);
@@ -57,7 +57,7 @@ abstract class AggregateRootRepository {
 
   /** Override to support remove(); the default refuses. */
   protected function delete(IRecordsDomainEvents $aggregate): void {
-    throw new \LogicException(sprintf('Repository %s does not support remove(): override delete()', static::class));
+    throw new \TangibleDDD\IncorrectUsage(sprintf('Repository %s does not support remove(): override delete()', static::class));
   }
 
   private function check(IRecordsDomainEvents $aggregate): void {

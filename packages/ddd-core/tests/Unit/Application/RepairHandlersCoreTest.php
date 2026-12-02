@@ -91,7 +91,7 @@ final class RepairHandlersCoreTest extends TestCase {
   }
 
   public function test_retry_needs_integer_ids(): void {
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     (new RetryDeliveryHandler($this->store))->handle(new RetryDeliveryCommand('acme', 1));
   }
 
@@ -113,7 +113,7 @@ final class RepairHandlersCoreTest extends TestCase {
   }
 
   public function test_without_an_administration_the_handler_fails_loudly(): void {
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     (new DiscardDeadLetterHandler())->handle(new DiscardDeadLetterCommand('acme', 1));
   }
 }

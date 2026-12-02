@@ -18,7 +18,7 @@ use TangibleDDD\Application\CQRS\HandlerClassNameInflector;
  *      ...\Commands\XCommand → ...\CommandHandlers\XHandler) when the
  *      container has it, called with ->handle($message).
  *
- * The return value passes through (D11). No handler → \LogicException
+ * The return value passes through (D11). No handler → IncorrectUsage
  * naming the message.
  *
  * @internal
@@ -35,13 +35,13 @@ final class HandlerMiddleware implements Middleware {
     $class = get_class($command);
     $handler = $this->container->handler_for($class) ?? $this->conventional($class);
     if ($handler === null) {
-      throw new \LogicException("No handler for $class: pass [$class => handler] in DurableRuntime::compose() \$handlers, or a container holding its convention-named handler");
+      throw new \TangibleDDD\IncorrectUsage("No handler for $class: pass [$class => handler] in DurableRuntime::compose() \$handlers, or a container holding its convention-named handler");
     }
     if (is_callable($handler)) {
       return $handler($command);
     }
     if (!is_callable([$handler, 'handle'])) {
-      throw new \LogicException(sprintf('The handler %s of %s has no handle() method', get_class($handler), $class));
+      throw new \TangibleDDD\IncorrectUsage(sprintf('The handler %s of %s has no handle() method', get_class($handler), $class));
     }
     return $handler->handle($command);
   }

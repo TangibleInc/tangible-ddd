@@ -329,7 +329,7 @@ final class StrandedRepairTest extends TestCase {
   }
 
   public function test_without_a_store_the_handler_fails_loudly(): void {
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     (new FailStrandedProcessHandler())->handle(new FailStrandedProcess('acme', 1, 'x'));
   }
 }

@@ -91,7 +91,7 @@ final class CompiledSubscriptionRegistryTest extends TestCase {
   public function test_a_process_subscription_without_a_process_entry_fails_loudly(): void {
     $registry = new CompiledSubscriptionRegistry(self::specs(), $this->listeners(), null);
 
-    $this->expectException(\LogicException::class);
+    $this->expectException(\TangibleDDD\IncorrectUsage::class);
     $registry->for(PingFact::class);
   }
 
