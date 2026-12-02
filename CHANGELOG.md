@@ -4,7 +4,7 @@ All notable changes to `tangible/ddd` and the packages split out of it. One vers
 
 ## 0.7.0 (unreleased)
 
-Prepared on `extraction/ddd-packages`. Nothing is tagged, and no package is published yet. The split mirrors come from `.github/workflows/split.yml`, which runs only by hand and pushes nothing.
+Prepared on `future` (called `extraction/ddd-packages` until 2026-12-02). Nothing is tagged, and no package is published yet. The split mirrors come from `.github/workflows/split.yml`, which runs only by hand and pushes nothing.
 
 This entry describes the integration branch at `dfa514a`, plus the 0.6.7 to 0.6.16 releases merged in afterwards (see "Carried from 0.6.7 to 0.6.16"). All five waves of the extraction are merged and gated: the fixes (wave 1), the package split (wave 2), the durable contracts on three hosts (wave 3), the TXP process demands (wave 4), and the TXP process-kernel demands, the WordPress listener redelivery default and the house-style naming (wave 5). Wave-5 items are marked "(wave 5)" below.
 

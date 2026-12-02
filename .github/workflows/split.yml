@@ -18,7 +18,7 @@ on:
       ref:
         description: Branch, tag or commit to split
         required: true
-        default: extraction/ddd-packages
+        default: future
 
 permissions:
   contents: read
