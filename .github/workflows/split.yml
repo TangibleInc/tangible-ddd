@@ -2,7 +2,7 @@
 #
 #   splitsh-lite --prefix=packages/<name>   for ddd-core, ddd-symfony and
 #   ddd-wp (the last only as a layering artifact: WordPress plugins keep
-#   requiring tangible/ddd). One version line for all packages (0.9.2).
+#   requiring tangible/ddd). One version line for all packages (0.9.3).
 #
 # workflow_dispatch ONLY, and no secrets: it never runs on a push, holds
 # read-only permissions, and pushes nothing anywhere. It computes each split

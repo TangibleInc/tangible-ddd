@@ -2,6 +2,12 @@
 
 All notable changes to `tangible/ddd` and the packages split out of it. One version line covers every package.
 
+## 0.9.3 (2026-12-03)
+
+- **WordPress 6.6 is the floor** ([ADR 0021](docs/adr/0021-wordpress-6-6-is-the-floor.md)). The plugin header says `Requires at least: 6.6`, the minimum tangible-lms and tangible-quiz already declare, and the full gate runs the WordPress integration suite on 6.6.12 as well as on 7.1.2 (`wp-integration-floor`).
+- **The outbox settings cost one query instead of nine.** Nothing writes the nine `<prefix>_outbox_*` options, so on most sites none has a row, and each one cost its own query the first time it was read in a request. `WpOptionsOutboxConfigReader` now fetches them together with `wp_prime_option_caches()`: one query on a request that builds the outbox config (a relay tick, or a request that sends a command), none with a persistent object cache. Nothing is written to `wp_options`, so a site that never set an option keeps following the default in code. Reported by Igor Zinovyev (#85).
+- **The loader entry is `loader/tangible-ddd-0_9_3.php`**, and the registration functions are `tangible_ddd_register_0_9_3` and `tangible_ddd_initialize_0_9_3`. Nothing else in the public API changes. No schema change: the schema version stays 11.
+
 ## 0.9.2 (2026-12-02)
 
 The first release of the package split. It was developed as 0.7.0 on the `future` branch (called `extraction/ddd-packages` until 2026-12-02) and renamed to 0.9.2 at release; there is no 0.7.x, 0.8.x, 0.9.0 or 0.9.1 release (a `v0.9.1` tag was pushed to the wrong commit on 2026-12-02 and withdrawn within minutes; the number is not reused), and the extraction records under `docs/extraction/` still call it 0.7. Released as `tangible/ddd` for WordPress. The split mirrors (`tangible/ddd-core`, `tangible/ddd-symfony`) are not published yet; they come from `.github/workflows/split.yml`, which runs only by hand and pushes nothing.
