@@ -4,6 +4,10 @@
 # WordPress core downloaded into WP_TESTS_ABSPATH (the version F measured green).
 WP_VERSION=7.1.2
 
+# The WordPress floor (ADR 0021): the newest 6.6 release. tools/gate.sh full runs
+# wp-integration on it as well (DDD_WP_FLOOR=1 selects it for any harness section).
+WP_FLOOR_VERSION=6.6.12
+
 # Runner image: PHP 8.2 (the floor) with mysqli and wp-cli.
 WP_CLI_IMAGE=wordpress:cli-php8.2@sha256:b99fac444f68b8d41b23c6496c7c036082d86a2f6a2b669217d0987a06ef775f
 

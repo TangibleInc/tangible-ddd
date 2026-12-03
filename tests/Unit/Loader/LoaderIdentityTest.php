@@ -127,6 +127,24 @@ class LoaderIdentityTest extends TestCase
     }
 
     /**
+     * The WordPress floor (ADR 0021) is stated where WordPress enforces it,
+     * the plugin header, and the harness pins a release of that minor so the
+     * full gate tests the floor as well as the current release.
+     */
+    public function test_the_wordpress_floor_is_in_the_header_and_pinned_for_the_gate(): void
+    {
+        preg_match('/^\s*\*\s*Requires at least:\s*(\S+)/m', $this->source, $m);
+        $this->assertSame(self::WP_FLOOR, $m[1] ?? '(no Requires at least header)', 'Plugin header Requires at least.');
+
+        preg_match('/^WP_FLOOR_VERSION=(\S+)\s*$/m', (string) file_get_contents(dirname(__DIR__, 3) . '/tests/harness/refs.lock'), $pin);
+        $this->assertMatchesRegularExpression(
+            '/^' . preg_quote(self::WP_FLOOR, '/') . '\.\d+$/',
+            $pin[1] ?? '(no WP_FLOOR_VERSION pin)',
+            'refs.lock pins an exact release of the floor minor.'
+        );
+    }
+
+    /**
      * No manifest may pin a version that disagrees with the loader identity.
      *
      * Composer takes the root version from the VCS tag, and each package
@@ -205,6 +223,7 @@ class LoaderIdentityTest extends TestCase
     }
 
     private const PHP_FLOOR = '8.2';
+    private const WP_FLOOR = '6.6';
 
     /** @return array<string, array<string, mixed>> repo-relative path => decoded manifest */
     private function manifests(): array
