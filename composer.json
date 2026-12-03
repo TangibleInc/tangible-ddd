@@ -46,7 +46,7 @@
             "packages/ddd-wp/wordpress/self/"
         ],
         "files": [
-            "loader/tangible-ddd-0_9_2.php",
+            "loader/tangible-ddd-0_9_3.php",
             "packages/ddd-core/src/Domain/Shared/assert.php"
         ]
     },

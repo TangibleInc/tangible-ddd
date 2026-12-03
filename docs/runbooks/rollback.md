@@ -1,6 +1,6 @@
 # Rolling a WordPress site back from tangible-ddd 0.9 to 0.6.x
 
-> **Status: CURRENT FOR 0.9.2.** This runbook covers the WordPress distribution `tangible/ddd`. ddd-symfony and the plain-PHP PDO default have no 0.6 line to roll back to. The register defines the guarantees behind each step in sections 3.6, 5.1, 5.3 and 7.3 ([contract-register.md](../extraction/contract-register.md)), and the rollback fixtures (`tests/Compat/rollback/**`) prove them against 0.6.6, 0.6.5 and 0.6.2.
+> **Status: CURRENT FOR 0.9.3.** This runbook covers the WordPress distribution `tangible/ddd`. ddd-symfony and the plain-PHP PDO default have no 0.6 line to roll back to. The register defines the guarantees behind each step in sections 3.6, 5.1, 5.3 and 7.3 ([contract-register.md](../extraction/contract-register.md)), and the rollback fixtures (`tests/Compat/rollback/**`) prove them against 0.6.6, 0.6.5 and 0.6.2.
 
 A rollback here means this: every plugin that bundles `tangible/ddd` 0.9 goes back to a build that bundles a 0.6.x copy, so the newest copy on the site, and therefore the winner, is 0.6.x again. The database is not restored. 0.9 writes only what 0.6 can read on the shared tables, and the steps below deal with the few things 0.6 cannot run.
 

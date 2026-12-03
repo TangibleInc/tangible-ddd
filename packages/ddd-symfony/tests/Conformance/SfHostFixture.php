@@ -1045,7 +1045,7 @@ final class SfHostFixture implements HostFixture, AuditSinkFaults, RecordsSignal
     }
 
     $this->logger = new NullLogger();
-    $this->consumer = new SymfonyConsumerConfig(self::CONSUMER, 'TangibleDDD\\Conformance', '0.9.2-conformance');
+    $this->consumer = new SymfonyConsumerConfig(self::CONSUMER, 'TangibleDDD\\Conformance', '0.9.3-conformance');
     $this->outboxConfig = new OutboxConfig();
     $this->clock = new FrozenClock($now);
     $this->events = new EventsUnitOfWork();

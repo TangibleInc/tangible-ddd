@@ -3,7 +3,7 @@
 This index separates current operating contracts from the design records that
 produced them.
 
-- **CURRENT** describes supported behavior in this source tree: 0.9.2 (developed as 0.7.0; the package split and waves 1-5 of the extraction; see the [CHANGELOG](../CHANGELOG.md)). Documents written for 0.6.x are marked where they differ, and the 0.9 guides below supersede them for the runtime they cover.
+- **CURRENT** describes supported behavior in this source tree: 0.9.3 (the 0.9 line began with 0.9.2, developed as 0.7.0; the package split and waves 1-5 of the extraction; see the [CHANGELOG](../CHANGELOG.md)). Documents written for 0.6.x are marked where they differ, and the 0.9 guides below supersede them for the runtime they cover.
 - **HISTORICAL** preserves an audit, migration handoff, build plan, or earlier
   specification. It may contain removed API names and must not be used as a
   copy-and-paste guide.

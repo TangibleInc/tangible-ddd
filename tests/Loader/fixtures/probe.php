@@ -44,7 +44,7 @@ $copy_of = static function (?string $normalized): ?string {
 
 // ── Command -> domain event -> listener round trip on the winning runtime ────
 // Runs first, so its classes count in the origin checks below. Uses only API
-// that is identical from 0.6.2 to 0.9.2 (EventsUnitOfWork, EventRouter,
+// that is identical from 0.6.2 to 0.9.3 (EventsUnitOfWork, EventRouter,
 // DomainEventsPublishMiddleware, WordPressEventDispatcher,
 // WordPressActionHandler), so it also runs when a legacy copy won.
 $round_trip = ['result' => null, 'heard' => [], 'error' => null];

@@ -1,6 +1,6 @@
 <?php
 /**
- * Version-unique Composer "files" entry of tangible/ddd 0.9.2 (register 1.1
+ * Version-unique Composer "files" entry of tangible/ddd 0.9.3 (register 1.1
  * and 1.5; report B1, D-2).
  *
  * Composer includes a package's "files" entries once per process across all
