@@ -229,6 +229,21 @@ For a prefix such as `acme_orders`, the framework maintains these WordPress tabl
 
 Schema v8 (`command_audit.intents`, shared with 0.6.13), v10 and v11 are additive only, and a 0.6 copy tolerates them.
 
+### The outbox on your own connection
+
+The framework writes through `$wpdb` by default. If your repositories write through another connection (Doctrine over its own PDO, for instance), an integration event written on `$wpdb` is not part of your command's transaction: it commits even when the command rolls back. Have your config implement `IProvidesHostConnection`, and the outbox (`OutboxRepository` and the relay's `WpdbOutboxStore`) writes on your connection instead:
+
+```php
+final class Config implements IDDDConfig, IProvidesHostConnection {
+  // ...
+  public function host_connection(): IHostConnection {
+    return new DbalHostConnection(static fn () => entity_manager()->getConnection());
+  }
+}
+```
+
+`TangibleDDD\Runtime\IHostConnection` is the port, and the adapter over your connection is yours to write: the framework ships none for Doctrine ([ADR 0022](docs/adr/0022-a-consumer-supplies-its-outbox-connection.md)). Run `TangibleDDD\Conformance\HostConnectionContract` (tangible/ddd-conformance, dev only) against it: the outbox relies on every rule it checks. The connection must reach the WordPress database, and `host_connection()` must not connect, because the config is built at plugin bootstrap. Processes, wakeups and touches still write through `$wpdb`.
+
 ## Dashboard
 
 The winning copy registers **Tangible DDD** at the `tangible-dddash` admin page. The dashboard discovers top-level consumers and reads each one's audit, outbox, process, workflow, touch and trace data. Exact traces are unified across participating consumers and keep consumer provenance. Biography stays scoped to the selected aggregate's owner. The live view uses WordPress Heartbeat to show new trace pieces as workers finish them.

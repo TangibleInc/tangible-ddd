@@ -33,6 +33,7 @@ use function TangibleDDD\WordPress\install_tables;
 use function TangibleDDD\WordPress\register_outbox_hooks;
 use function TangibleDDD\WordPress\register_process_hooks;
 use function TangibleDDD\WordPress\with_lock;
+use TangibleDDD\Tests\Fakes\SqlRecordingWpdb;
 
 /**
  * ABI freeze, register B15 (section 8, wave 2 wp): every name N derives
@@ -135,14 +136,7 @@ final class GoldenDerivedNamesTest extends TestCase {
   }
 
   public function test_an_outbox_row_carries_the_legacy_hook_and_queue(): void {
-    $rows = [];
-    $GLOBALS['wpdb'] = new class($rows) extends \wpdb {
-      public function __construct(private array &$rows) {}
-      public function insert(string $table, array $data, $format = null): bool {
-        $this->rows[] = ['table' => $table] + $data;
-        return true;
-      }
-    };
+    $GLOBALS['wpdb'] = $db = new SqlRecordingWpdb();
     $fact = new class('u-1') extends IntegrationEvent {
       public function __construct(public readonly string $user_id) {}
       protected static function prefix(): string { return 'tgbl_cred'; }
@@ -150,6 +144,7 @@ final class GoldenDerivedNamesTest extends TestCase {
     };
 
     (new OutboxRepository($this->config, new OutboxConfig()))->write($fact, 'corr-1');
+    $rows = array_map(static fn (array $insert) => ['table' => $insert['table']] + $insert['row'], $db->inserts());
 
     self::assertSame('wp_tgbl_cred_integration_outbox', $rows[0]['table']);
     self::assertSame('tgbl_cred_integration_user_earned', $rows[0]['integration_action'], 'the AS hook the relay schedules (stored per row)');

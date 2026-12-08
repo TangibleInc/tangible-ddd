@@ -8,24 +8,42 @@ use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Application\Outbox\OutboxEntry;
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Infra\IOutboxRepository;
+use TangibleDDD\Runtime\IHostConnection;
+use TangibleDDD\Runtime\Outbox\OutboxWriteFailed;
+use TangibleDDD\WordPress\Adapter\WpdbHostConnection;
 
 /**
  * MySQL/WordPress implementation of the outbox repository.
+ *
+ * Every statement runs on the consumer's host connection: the one its config
+ * supplies (IProvidesHostConnection), else `$wpdb`. A command's write() then
+ * commits and rolls back with the command's own transaction, on whichever
+ * connection the consumer's repositories use. WpdbOutboxStore, built over
+ * this repository, uses the same connection.
+ *
+ * A failed statement throws (OutboxWriteFailed from write(), the
+ * connection's exception elsewhere). Up to 0.9.3 a failed write() was
+ * ignored and the event was lost without a trace.
  */
 class OutboxRepository implements IOutboxRepository {
+
+  private ?IHostConnection $connection = null;
 
   public function __construct(
     private readonly IDDDConfig $config,
     private readonly OutboxConfig $outbox_config
   ) {}
 
+  /** The connection every statement of this repository runs on. */
+  public function connection(): IHostConnection {
+    return $this->connection ??= WpdbHostConnection::for($this->config);
+  }
+
   public function write(
     IIntegrationEvent $event,
     string $correlation_id,
     ?string $command_id = null
   ): string {
-    global $wpdb;
-
     $event_id = $this->generate_uuid();
     $now = gmdate('Y-m-d H:i:s');
     $delay_seconds = max(0, $event->delay());
@@ -57,14 +75,16 @@ class OutboxRepository implements IOutboxRepository {
       'blog_id' => is_multisite() ? get_current_blog_id() : 1,
     ];
 
-    $wpdb->insert($this->table_name(), $row);
+    try {
+      $this->insert($this->table_name(), $row);
+    } catch( \Throwable $e ) {
+      throw new OutboxWriteFailed("Outbox insert of {$event_id} failed: " . $e->getMessage(), 0, $e);
+    }
 
     return $event_id;
   }
 
   public function fetch_pending(int $limit = 50, ?string $worker_id = null): array {
-    global $wpdb;
-
     // Relay pause: a wildcard hold pauses everything; otherwise exclude the
     // held event types. Paused rows stay 'pending' and are simply not selected.
     $paused = $this->active_pause_selectors();
@@ -72,79 +92,64 @@ class OutboxRepository implements IOutboxRepository {
       return [];
     }
 
+    $db = $this->connection();
     $table = $this->table_name();
     $now = gmdate('Y-m-d H:i:s');
     $lock_until = gmdate('Y-m-d H:i:s', time() + 300); // 5 minute lock
     $worker_id = $worker_id ?? $this->get_worker_id();
 
     $exclude_sql = '';
-    $exclude_params = [];
     if (!empty($paused)) {
-      $exclude_sql = ' AND event_type NOT IN (' . implode(',', array_fill(0, count($paused), '%s')) . ')';
-      $exclude_params = $paused;
+      $exclude_sql = ' AND event_type NOT IN (' . implode(',', array_fill(0, count($paused), '?')) . ')';
     }
 
-    // Fetch and lock pending entries in one query
-    // Only fetch entries that are:
-    // - pending status
-    // - scheduled_at has passed
-    // - either no next_attempt_at or it has passed
-    // - not currently locked (or lock expired)
-    // - not for a paused event type
-    $sql = $wpdb->prepare(
-      "SELECT * FROM `$table`
-       WHERE status = 'pending'
-         AND scheduled_at <= %s
-         AND (next_attempt_at IS NULL OR next_attempt_at <= %s)
-         AND (locked_until IS NULL OR locked_until <= %s)
-         $exclude_sql
-       ORDER BY scheduled_at ASC
-       LIMIT %d
-       FOR UPDATE SKIP LOCKED",
-      array_merge([$now, $now, $now], $exclude_params, [$limit])
-    );
+    // Fetch and lock pending entries in one transaction. Only entries that
+    // are pending, due (scheduled_at and next_attempt_at passed), not locked
+    // (or the lock expired) and not of a paused event type.
+    $db->begin();
+    try {
+      $rows = $db->fetch_all(
+        "SELECT * FROM `$table`
+         WHERE status = 'pending'
+           AND scheduled_at <= ?
+           AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+           AND (locked_until IS NULL OR locked_until <= ?)
+           $exclude_sql
+         ORDER BY scheduled_at ASC
+         LIMIT ?
+         FOR UPDATE SKIP LOCKED",
+        array_merge([$now, $now, $now], $paused, [$limit])
+      );
 
-    // Start transaction for fetch + lock
-    $wpdb->query('START TRANSACTION');
-
-    $rows = $wpdb->get_results($sql);
-
-    if (empty($rows)) {
-      $wpdb->query('COMMIT');
-      return [];
+      if( $rows !== [] ) {
+        $ids = array_map(fn($row) => (int) $row['id'], $rows);
+        $db->execute(
+          "UPDATE `$table`
+           SET locked_until = ?, locked_by = ?
+           WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")",
+          array_merge([$lock_until, $worker_id], $ids)
+        );
+      }
+    } catch( \Throwable $e ) {
+      $db->rollback();
+      throw $e;
     }
+    $db->commit();
 
-    // Lock the fetched entries
-    $ids = array_map(fn($row) => (int) $row->id, $rows);
-    $ids_placeholder = implode(',', array_fill(0, count($ids), '%d'));
-
-    $wpdb->query($wpdb->prepare(
-      "UPDATE `$table`
-       SET locked_until = %s, locked_by = %s
-       WHERE id IN ($ids_placeholder)",
-      array_merge([$lock_until, $worker_id], $ids)
-    ));
-
-    $wpdb->query('COMMIT');
-
-    return array_map(fn($row) => $this->entry_from_row($row), $rows);
+    return array_map(fn($row) => $this->entry_from_row((object) $row), $rows);
   }
 
   public function find_by_event_id(string $event_id): ?OutboxEntry {
-    global $wpdb;
+    $row = $this->connection()->fetch_one(
+      "SELECT * FROM `{$this->table_name()}` WHERE event_id = ?",
+      [$event_id]
+    );
 
-    $row = $wpdb->get_row($wpdb->prepare(
-      "SELECT * FROM `{$this->table_name()}` WHERE event_id = %s",
-      $event_id
-    ));
-
-    return $row ? $this->entry_from_row($row) : null;
+    return $row ? $this->entry_from_row((object) $row) : null;
   }
 
   public function mark_completed(string $event_id): void {
-    global $wpdb;
-
-    $wpdb->update(
+    $this->update(
       $this->table_name(),
       [
         'status' => 'completed',
@@ -157,8 +162,6 @@ class OutboxRepository implements IOutboxRepository {
   }
 
   public function mark_failed(string $event_id, string $error): void {
-    global $wpdb;
-
     $entry = $this->find_by_event_id($event_id);
     if (!$entry) return;
 
@@ -180,7 +183,7 @@ class OutboxRepository implements IOutboxRepository {
       'timestamp' => gmdate('Y-m-d H:i:s'),
     ];
 
-    $wpdb->update(
+    $this->update(
       $this->table_name(),
       [
         'status' => 'pending', // Back to pending for retry
@@ -205,8 +208,6 @@ class OutboxRepository implements IOutboxRepository {
    * entry completed — unheard is a smell, not a failure).
    */
   public function note_delivered_unheard(string $event_id, string $note): void {
-    global $wpdb;
-
     $entry = $this->find_by_event_id($event_id);
     if (!$entry) return;
 
@@ -218,7 +219,7 @@ class OutboxRepository implements IOutboxRepository {
       'timestamp' => gmdate('Y-m-d H:i:s'),
     ];
 
-    $wpdb->update(
+    $this->update(
       $this->table_name(),
       [
         'last_error' => $note,
@@ -229,8 +230,6 @@ class OutboxRepository implements IOutboxRepository {
   }
 
   public function move_to_dlq(string $event_id, string $final_error = ''): void {
-    global $wpdb;
-
     $entry = $this->find_by_event_id($event_id);
     if (!$entry) return;
 
@@ -240,7 +239,7 @@ class OutboxRepository implements IOutboxRepository {
     $final_error = $final_error !== '' ? $final_error : (string) $entry->last_error;
 
     // Insert into DLQ
-    $wpdb->insert(
+    $this->insert(
       $this->dlq_table_name(),
       [
         'outbox_id' => $entry->id,
@@ -259,7 +258,7 @@ class OutboxRepository implements IOutboxRepository {
     );
 
     // Update outbox status
-    $wpdb->update(
+    $this->update(
       $this->table_name(),
       [
         'status' => 'dlq',
@@ -271,66 +270,59 @@ class OutboxRepository implements IOutboxRepository {
   }
 
   public function release_stale_locks(int $timeout_seconds = 300): int {
-    global $wpdb;
-
     $cutoff = gmdate('Y-m-d H:i:s', time() - $timeout_seconds);
 
-    return (int) $wpdb->query($wpdb->prepare(
+    return $this->connection()->execute(
       "UPDATE `{$this->table_name()}`
        SET locked_until = NULL, locked_by = NULL
-       WHERE locked_until IS NOT NULL AND locked_until < %s",
-      $cutoff
-    ));
+       WHERE locked_until IS NOT NULL AND locked_until < ?",
+      [$cutoff]
+    );
   }
 
   public function cancel_duplicates(string $event_type, array $payload_signature): int {
-    global $wpdb;
-
     // For is_unique events, cancel older pending events of the same type
     // We compare by event_type only for simplicity; more sophisticated
     // implementations could hash the payload for exact matching
-    return (int) $wpdb->query($wpdb->prepare(
+    return $this->connection()->execute(
       "UPDATE `{$this->table_name()}`
        SET status = 'cancelled'
-       WHERE event_type = %s
+       WHERE event_type = ?
          AND status = 'pending'
          AND is_unique = 1",
-      $event_type
-    ));
+      [$event_type]
+    );
   }
 
   public function get_stats(): array {
-    global $wpdb;
-
+    $db = $this->connection();
     $table = $this->table_name();
-    $rows = $wpdb->get_results(
+    $rows = $db->fetch_all(
       "SELECT status, COUNT(*) as count FROM `$table` GROUP BY status"
     );
 
     $stats = [];
-    foreach ($rows as $row) {
-      $stats[$row->status] = (int) $row->count;
+    foreach( $rows as $row ) {
+      $stats[$row['status']] = (int) $row['count'];
     }
 
     // Also get DLQ count
-    $dlq_count = (int) $wpdb->get_var(
-      "SELECT COUNT(*) FROM `{$this->dlq_table_name()}` WHERE resolved_at IS NULL"
+    $dlq = $db->fetch_one(
+      "SELECT COUNT(*) AS n FROM `{$this->dlq_table_name()}` WHERE resolved_at IS NULL"
     );
-    $stats['dlq_unresolved'] = $dlq_count;
+    $stats['dlq_unresolved'] = (int) ($dlq['n'] ?? 0);
 
     return $stats;
   }
 
   public function purge_completed(int $older_than_days = 30): int {
-    global $wpdb;
-
     $cutoff = gmdate('Y-m-d H:i:s', strtotime("-{$older_than_days} days"));
 
-    return (int) $wpdb->query($wpdb->prepare(
+    return $this->connection()->execute(
       "DELETE FROM `{$this->table_name()}`
-       WHERE status = 'completed' AND processed_at < %s",
-      $cutoff
-    ));
+       WHERE status = 'completed' AND processed_at < ?",
+      [$cutoff]
+    );
   }
 
   // ── Relay pause ─────────────────────────────────────────────────────────────
@@ -387,6 +379,28 @@ class OutboxRepository implements IOutboxRepository {
       }
     }
     return array_values(array_unique($selectors));
+  }
+
+  /** @param array<string, mixed> $row column => value */
+  private function insert(string $table, array $row): void {
+    $this->connection()->execute(
+      "INSERT INTO `$table` (" . implode(', ', array_keys($row)) . ")
+       VALUES (" . implode(', ', array_fill(0, count($row), '?')) . ")",
+      array_values($row)
+    );
+  }
+
+  /**
+   * @param array<string, mixed> $set column => value
+   * @param array<string, mixed> $where column => value, ANDed
+   */
+  private function update(string $table, array $set, array $where): void {
+    $assign = implode(', ', array_map(fn($column) => "$column = ?", array_keys($set)));
+    $match = implode(' AND ', array_map(fn($column) => "$column = ?", array_keys($where)));
+    $this->connection()->execute(
+      "UPDATE `$table` SET $assign WHERE $match",
+      array_merge(array_values($set), array_values($where))
+    );
   }
 
   private function table_name(): string {
