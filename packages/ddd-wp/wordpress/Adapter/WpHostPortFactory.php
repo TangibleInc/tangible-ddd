@@ -29,7 +29,9 @@ use function TangibleDDD\WordPress\command_audit_enabled;
  * - IAuditSink: WpdbAuditSink when the consumer's `command_audit` table
  *   exists (0.6 command_audit_enabled(), cached per prefix), else
  *   NullAuditSink (0.6 "audit off": the guard still runs, nothing is written).
- * - IFactObserver: the touches indexer for the consumer.
+ * - IFactObserver: the touches indexer for the consumer, behind
+ *   QueueStartingFactObserver, which starts Action Scheduler's queue at the
+ *   end of a request that published (WpQueueStarter).
  * - IProcessStore: the schema v10 WpdbProcessStore (ignition_key, version
  *   fencing, quarantine, stranded scan) for the framework ProcessRepository
  *   of a migrated consumer; otherwise WpRepositoryProcessStore over the
@@ -85,7 +87,7 @@ final class WpHostPortFactory implements IHostPortFactory {
       IAuditSink::class => function_exists('TangibleDDD\\WordPress\\command_audit_enabled') && command_audit_enabled($consumer)
         ? new WpdbAuditSink($consumer)
         : new NullAuditSink(),
-      IFactObserver::class => new TouchesFactObserver($consumer),
+      IFactObserver::class => new QueueStartingFactObserver(new TouchesFactObserver($consumer), $consumer),
       IRelayPauseStore::class => new WpRelayPauseStore($consumer),
       IDeliveryLedger::class => WpSchema::is_v10($consumer) ? new WpDeliveryLedger($consumer->prefix()) : null,
       IWakeupScheduler::class => match (true) {
