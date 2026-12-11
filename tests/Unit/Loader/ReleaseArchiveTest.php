@@ -62,7 +62,7 @@ final class ReleaseArchiveTest extends TestCase
         $this->assertSame(0, $code, $out);
         $this->assertStringContainsString('ok   no tests/, tools/, examples/, packages/ddd-symfony/, packages/ddd-conformance/ or packages/*/tests/ in the archive', $out);
         $this->assertStringContainsString('ok   docs/agents.md', $out);
-        $this->assertStringContainsString('ok   loader/tangible-ddd-0_9_3.php', $out);
+        $this->assertStringContainsString('ok   loader/tangible-ddd-0_9_4.php', $out);
     }
 
     public function test_the_check_fails_on_an_archive_that_carries_dev_only_paths(): void
@@ -108,9 +108,9 @@ final class ReleaseArchiveTest extends TestCase
         }
         $dir = sys_get_temp_dir() . '/ddd-archive-' . bin2hex(random_bytes(4));
         $files = [
-            'tangible-ddd.php' => "<?php\n/**\n * Version: 0.9.3\n */\n",
+            'tangible-ddd.php' => "<?php\n/**\n * Version: 0.9.4\n */\n",
             'composer.json' => '{}',
-            'loader/tangible-ddd-0_9_3.php' => "<?php\n",
+            'loader/tangible-ddd-0_9_4.php' => "<?php\n",
             'loader/winner-autoloader.php' => "<?php\n",
             'loader/load-diagnostics.php' => "<?php\n",
             'compat/aliases.php' => "<?php return [];\n",
