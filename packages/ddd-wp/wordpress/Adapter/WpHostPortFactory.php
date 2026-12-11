@@ -39,11 +39,12 @@ use function TangibleDDD\WordPress\command_audit_enabled;
  *   on the legacy hooks at schedule time) for a migrated consumer, else the
  *   wave-2 ActionSchedulerWakeupScheduler (AS only). At schema v11 (wave 5)
  *   it is WpdbParkingScheduler, so a contended fact resume is parked (AW2).
- * - IOutboxStore: WpdbOutboxStore over the framework's own wpdb
+ * - IOutboxStore: WpdbOutboxStore over the framework's own
  *   OutboxRepository ($legacy) of a migrated consumer (it needs v10's
- *   claim_token); an unmigrated consumer or a consumer-authored
- *   IOutboxRepository (LMS Doctrine) gets null, and its callers keep the
- *   0.6 path (R3).
+ *   claim_token), on the repository's connection: `$wpdb`, or the one the
+ *   consumer's config supplies (IProvidesHostConnection). An unmigrated
+ *   consumer or a consumer-authored IOutboxRepository gets null, and its
+ *   callers keep the 0.6 path (R3).
  * - IOutboxAdministration: WpdbOutboxAdministration for the prefix, for any
  *   consumer identity (the repair commands carry only a prefix).
  * - IRelayPauseStore: WpRelayPauseStore (v10 pause rows + the 0.6 option).
