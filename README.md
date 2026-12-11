@@ -242,7 +242,7 @@ final class Config implements IDDDConfig, IProvidesHostConnection {
 }
 ```
 
-`TangibleDDD\Runtime\IHostConnection` is the port, and the adapter over your connection is yours to write: the framework ships none for Doctrine ([ADR 0022](docs/adr/0022-a-consumer-supplies-its-outbox-connection.md)). Run `TangibleDDD\Conformance\HostConnectionContract` (tangible/ddd-conformance, dev only) against it: the outbox relies on every rule it checks. The connection must reach the WordPress database, and `host_connection()` must not connect, because the config is built at plugin bootstrap. Processes, wakeups and touches still write through `$wpdb`.
+`TangibleDDD\Runtime\IHostConnection` is the port, and the adapter over your connection is yours to write: the framework ships none for Doctrine ([ADR 0022](docs/adr/0022-a-consumer-supplies-its-outbox-connection.md)). Run `TangibleDDD\Conformance\HostConnectionContract` (tangible/ddd-conformance, dev only) against it: the outbox relies on every rule it checks. The connection must reach the WordPress database, and `host_connection()` must not connect, because the config is built at plugin bootstrap. Processes, wakeups and touches still write through `$wpdb`, so start a process from a fact with `#[StartsOn]`, not in-band inside a command: a process started in-band commits even when your command rolls back.
 
 ## Dashboard
 
