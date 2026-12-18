@@ -1,6 +1,6 @@
 ---
 name: tangible-ddd
-description: Use when implementing or reviewing domain models, commands, queries, events, behaviour workflows, long processes, Tangible DDD containers, or consumer modules in a WordPress plugin.
+description: Use when implementing or reviewing domain models, commands, queries, events, behaviour workflows, long processes, Tangible DDD containers, or consumer modules with tangible-ddd in WordPress or Symfony.
 ---
 
 # Tangible DDD
@@ -11,21 +11,44 @@ release or persistence stack.
 
 ## Establish the installed contract
 
-Before changing a consumer:
+Read the project's rules and identify the installed source before copying an
+example. The decision questions below apply to both hosts.
 
-1. Check its `composer.lock` or run `composer show tangible/ddd` from that
-   plugin. Locate the installed package with `composer show --path tangible/ddd`.
-2. On a multi-plugin WordPress site, remember that the newest registered copy
-   wins. At runtime, `Tangible_DDD_Versions::instance()->winner()` reports the
-   active version and path.
-3. Read that copy's source and tests. Then read its
-   [wiring guide](../../../docs/wiring-a-consumer.md),
-   [consumer design interview](../../../docs/consumer-design-interview.md),
-   [module guide](../../../docs/consumer-modules.md), and
-   [release ledger](../../../docs/migration-0.2-to-0.3.md).
-4. Finally inspect the consumer's DI YAML, container build path, architecture
-   docs, and tests. Local guidance may specialize the framework; it does not
-   silently replace it.
+- **Symfony** — follow the application's pinned checkout and its
+  `examples/symfony/README.md`. Use its bundle registration, transaction
+  middleware, integration translators and effect handlers. Skip the WordPress
+  wiring, naming conventions and plugin lifecycle instructions below.
+- **WordPress** — locate the package with `composer show --path tangible/ddd`.
+  On multi-plugin sites check `Tangible_DDD_Versions::instance()->winner()`.
+  For configuration use the [wiring guide](../../../docs/wiring-a-consumer.md).
+  Read the release ledger at the installed revision when upgrading.
+
+## Before choosing classes
+
+Trace one request or delivery in the consumer. Reuse answers from code and
+tests for settled changes. Ask only about unresolved business decisions.
+
+1. **Intent.** Who wants which outcome? Name a success and a meaningful
+   refusal. Independent consent, authority or success guarantees may reveal
+   a second intent. Several possible outcomes can still serve one request.
+2. **Ownership.** Which bounded context can assert the change? Find the
+   state needed to decide and every writer that could break the invariant.
+3. **Decision.** Keep one-intent logic in the handler. Protect invariants on
+   the aggregate that owns the state. If another intent needs the same
+   business operation, extract a named domain service when no aggregate owns it.
+4. **Commit.** Identify the writes and announcements that must survive together,
+   the actual transaction, the repository operation that obtains current state
+   and the mechanism that defeats a racing writer. What must a refusal commit?
+5. **Consequences.** Which failure must abort this decision? For independent
+   work name the producer's contract, consumer's intent and retry owner.
+   Omit an event when there is no reason to deliver one.
+6. **Proof.** Test the boundary most likely to fail. Try a second writer,
+   competing request, failing reaction or repeated delivery. Check the
+   precedent against these answers before copying it.
+
+Use the [design interview](../../../docs/consumer-design-interview.md) for
+unclear boundaries. Summarize disputed decisions and failure cases in the
+existing review. A settled change needs no interview transcript.
 
 ## Hard invariants
 
@@ -51,33 +74,17 @@ The complete checkable list, with stable IDs and how each rule is enforced, is
 - Consumer identity comes from an explicit prefix and namespace root. Never
   infer ownership from a broad namespace, plugin activation, or table names.
 
-## Design dialogue before code
-
-When a requested behavior leaves authority, invariants, transaction scope,
-time boundaries, retry, orchestration, or consumer ownership unclear, do not
-silently choose. Ask the developer one high-information question at a time and
-maintain a provisional decision ledger.
-
-- Explain why a question matters when its consequence is not obvious.
-- Revise the provisional model when answers conflict; surface the conflict.
-- Stop when the material boundaries are known, summarize the proposed model,
-  and obtain approval before implementation.
-- Do not force an interview onto a narrow change whose intent and boundaries
-  are already exact.
-
-Use the [consumer design interview](../../../docs/consumer-design-interview.md)
-for the question funnel, adversarial review, and handoff format.
-
 ## Choose the construct
 
 | Need | Construct |
 | --- | --- |
 | Protect invariants for one consistency boundary | Aggregate method |
-| Business decision involving several aggregates or repositories | Domain service, invoked inside a command handler |
+| Decide one intent using several repositories | Command handler |
+| Share a named business policy across intents when no aggregate owns it | Domain service invoked by the handlers |
 | Express one state-changing intention | Command |
 | Read and return data without mutation | Query |
 | React synchronously inside the same transaction | Domain event handler |
-| React later, across a boundary, with retry and causation | Integration event plus `IntegrationListener` |
+| React later, across a boundary, with retry and causation | Integration event plus host translator |
 | Run a stored/configurable sequence over work items | `BehaviourWorkflow` routine |
 | Model a well-named business process that spans time (waits, resumes, schedules, or compensates) and belongs in one place | `LongProcess` |
 
@@ -105,7 +112,9 @@ Both handler shapes are supported.
 - A command implements `ICommand` and normally uses `CommandBusAware` so
   `send()` resolves the owning consumer's command bus.
 - Its convention-named handler implements `ICommandHandler`; `handle()` is
-  `void` and delegates domain work as needed.
+  `void`. For a receipt use `IReturningCommandHandler` on hosts that pass
+  results through. Return scalars or a DTO. The receipt precedes synchronous
+  reactions and cannot contain values they create.
 - A query implements `IQuery`, normally uses `QueryBusAware`, and resolves its
   convention-named `IQueryHandler` on `tactician.query_bus`.
 
@@ -124,7 +133,7 @@ middleware. A command normally returns `void`. A scalar or DTO verdict may be
 returned for transport steering, but never a domain object, and downstream
 domain behavior must not depend on it. A query returns its read result.
 
-The supported command chain is:
+The WordPress command chain is shown below.
 
 ```text
 CorrelationMiddleware
@@ -172,13 +181,23 @@ An integration record implements `IIntegrationEvent`. Its constructor is its
 wire schema: parameter names are payload keys, and values must round-trip
 through `integration_payload()` and `from_payload()`.
 
-Use one of three forms:
+Choose the owner before the wire format. See [eventing lanes](../../../docs/eventing-lanes.md).
 
-1. A scalar `IntegrationEvent` published directly on
-   `IIntegrationEventBus`.
-2. A scalar domain event that also implements `IIntegrationEvent` and
+- Default to the aggregate and repository above. Keep essential parts of
+  the transition explicit. Test that a failed local reaction rolls back the
+  writes and outbox together when atomicity is required.
+- A coordinator may use `RaisesEvents` with the live unit of work for a
+  reschedule or process start that belongs to no aggregate. Justify and
+  allowlist it. Review direct `EventsUnitOfWork::record()` calls too.
+  Bypassing the aggregate in a writer cannot justify the exception.
+- Reserve direct `IIntegrationEventBus::publish()` for transport fan-out
+  such as capture relays and backfills. Identify the source and replay key.
+
+An announcing domain event has two forms.
+
+1. A scalar domain event that also implements `IIntegrationEvent` and
    `IAnnouncesIntegration`, using `IntegrationBehaviour` to announce itself.
-3. A rich domain event implementing `IAnnouncesIntegration` whose
+2. A rich domain event implementing `IAnnouncesIntegration` whose
    `to_integration()` returns a separate scalar twin, normally under an
    `Integration` subnamespace.
 
@@ -186,7 +205,7 @@ Treat published action names, constructor parameter names, and payload types as
 cross-plugin contracts. Freeze or deliberately evolve both serialization
 directions when another plugin subscribes.
 
-Consumers react with subclasses of
+WordPress consumers react with subclasses of
 `TangibleDDD\Application\EventHandlers\IntegrationListener` registered under
 their `Application\IntegrationListeners` service namespace. Its only policy is
 `get_event_class()` plus `get_command()`.
@@ -364,6 +383,3 @@ examples unless the current release ledger explicitly says so.
 - Consumer suite, framework conformance, migrations, and dashboard smoke pass.
 - No new violations of the [modeling rules](../../../docs/modeling-rules.md):
   the consumer's Phan baseline did not grow.
-
-Start with [the package README](../../../README.md) for the capability map and
-[the docs index](../../../docs/README.md) for current versus historical status.

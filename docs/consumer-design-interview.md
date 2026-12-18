@@ -82,6 +82,30 @@ and `save_post` callback may all be adapters for the same intention. Modeling
 the adapter instead of the intention creates duplicate commands and lets the
 business rule drift between entry points.
 
+## Map the bounded contexts
+
+For a crossing, identify the upstream authority, the contract it can
+truthfully publish, the downstream decision and what happens during an
+outage. Two contexts can share a process and database. A route or slice
+directory alone tells you little about authority.
+
+For example, Teams can say a member joined. Connections decides where keys
+belong. Teams consumes the invitation and commits membership, grants and
+the outbox entry together. Connections translates the integration event
+into a reconciliation command. On delayed delivery that command checks
+current grants and previous placements, including removals. A second page
+is Connections' continuation. Publishing another membership change for
+page two would invent history. See [event ownership](eventing-lanes.md).
+
+Try removing the SSH consumer and adding a reporting consumer. Would either
+change require editing Team persistence? Would a stale delivery after
+revocation restore access? Preserve existing wire identities and queued
+payloads when moving the producer.
+
+For external evidence distinguish what we committed, what a provider
+reported and what we currently believe. Storing a notification proves
+receipt. Deciding readiness requires an authority and freshness rule.
+
 ## Locate authority and invariants
 
 Establish where the decision is allowed to happen:
@@ -103,7 +127,10 @@ one aggregate, often involving repositories or several domain concepts. It is
 normally invoked from a command handler and participates in that command's unit
 of work. It is not a new write door.
 
-A handler may coordinate loading, invoking the authority, and persisting. Do
+A handler can decide the parts specific to its intent, load state, invoke
+the authority and persist. When another intent needs the same business
+operation, share that operation with its owner. Several repository calls
+alone do not warrant a service. Do
 not move that procedure into a domain service merely to make the handler short.
 
 **Why this changes the design:** without explicit authority, two handlers can

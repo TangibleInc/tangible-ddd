@@ -7,7 +7,7 @@
 # Lists `git archive <ref> | tar t` of the repository in the CURRENT directory
 # and fails when the archive a consumer would vendor carries a development
 # path (tests, docs, tools, examples, ddd-symfony, ddd-conformance, any
-# package's tests; of docs/ and .claude/ only the three documents a consumer's
+# package's tests; of docs/ and .claude/ only the consumer documents a consumer's
 # AGENTS.md links to may ship), or lacks a runtime path: the root manifest and plugin
 # file, the version-unique loader entry, the winner autoloader and load
 # diagnostics, the compat alias map, the self-consume shim, and the matched
@@ -28,15 +28,15 @@ version="$(git show "$REF:tangible-ddd.php" 2>/dev/null \
   | sed -n 's/^[[:space:]]*\*[[:space:]]*Version:[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)"
 slug="${version//./_}"
 
-# Three documents ship on purpose: a consumer's AGENTS.md links to them (0.6.8).
-leaks="$(printf '%s\n' "$LIST" | grep -E '^(tests|docs|tools|examples|\.github|\.claude)/|^packages/(ddd-symfony|ddd-conformance)/|^packages/[^/]+/tests/' | grep -v '/$' | grep -v -x -E 'docs/(agents|modeling-rules)\.md|\.claude/skills/tangible-ddd/SKILL\.md' || true)"
+# Only the consumer skill and its guides ship.
+leaks="$(printf '%s\n' "$LIST" | grep -E '^(tests|docs|tools|examples|\.github|\.claude)/|^packages/(ddd-symfony|ddd-conformance)/|^packages/[^/]+/tests/' | grep -v '/$' | grep -v -x -E 'docs/(agents|modeling-rules|consumer-design-interview|eventing-lanes|consumer-modules|wiring-a-consumer|intents)\.md|\.claude/skills/tangible-ddd/SKILL\.md' || true)"
 if [ -n "$leaks" ]; then
   while IFS= read -r path; do
     echo "FAIL shipped: $path"
   done <<< "$leaks"
   fail=1
 else
-  echo "ok   no tests/, tools/, examples/, packages/ddd-symfony/, packages/ddd-conformance/ or packages/*/tests/ in the archive, and of docs/ and .claude/ only the three linked documents"
+  echo "ok   no tests/, tools/, examples/, packages/ddd-symfony/, packages/ddd-conformance/ or packages/*/tests/ in the archive, and of docs/ and .claude/ only the consumer guides"
 fi
 
 required=(
@@ -54,6 +54,11 @@ required=(
   packages/ddd-wp/src/
   packages/ddd-wp/wordpress/
   docs/agents.md
+  docs/consumer-design-interview.md
+  docs/eventing-lanes.md
+  docs/consumer-modules.md
+  docs/wiring-a-consumer.md
+  docs/intents.md
   docs/modeling-rules.md
   .claude/skills/tangible-ddd/SKILL.md
 )
