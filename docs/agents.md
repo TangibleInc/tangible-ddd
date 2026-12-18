@@ -35,7 +35,7 @@ project has locked. See [Pointing a project at this file](#pointing-a-project-at
 | Designing something whose boundaries are unclear | [Consumer design interview](consumer-design-interview.md), before any code |
 | Wiring a container, a consumer, or its tables | [Wiring a consumer](wiring-a-consumer.md) |
 | Adding a module to another consumer | [Consumer modules](consumer-modules.md) |
-| Upgrading the framework | The [release ledger](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/migration-0.2-to-0.3.md) entry for every version in between |
+| Upgrading the framework | Check the target tag’s CHANGELOG and each intervening release. See the [0.9.4 ledger snapshot](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/migration-0.2-to-0.3.md) |
 | Following an old plan or spec | The [documentation map](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/README.md) first: historical documents are not guides |
 
 ## The rules, in one line each

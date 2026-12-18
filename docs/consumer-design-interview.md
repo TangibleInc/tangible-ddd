@@ -1,6 +1,6 @@
 # Designing a consumer with Tangible DDD
 
-> **Status: CURRENT FOR 0.6.2.** This is a dialogue guide for modeling a
+> **Status: CURRENT.** This is a dialogue guide for modeling a
 > consumer change before implementation. Verify the installed framework and
 > consumer wiring before turning the resulting model into code.
 
@@ -21,8 +21,7 @@ owner can decide.
 
 Before asking a modeling question:
 
-1. Verify the consumer's installed `tangible/ddd` version and its active
-   container build.
+1. Verify the installed package or source pin and active container build.
 2. Trace the current entry point, writes, domain events, integration events,
    database connections, and subscribers.
 3. Separate observed facts from assumptions and product decisions.
@@ -295,6 +294,12 @@ lifecycles. Waiting routes must be declared and compiled for production.
 progress, but they preserve different knowledge. Confusing them either freezes
 configurable policy into code or turns a named business lifecycle into a bag of
 generic behaviour settings.
+
+Name steps for domain actions such as `grant_entitlement`. Keep the
+subscription change and its reversal legible together. Use `#[Compensates]`
+for undo, `#[RetryStep]` for retry, and await timeouts for expiry. For a
+routine, verify selection in `get_workflows()`, deterministic generation,
+execution in `execute_one()` and continuation in `reschedule()`.
 
 ## Design retry and idempotency
 

@@ -133,28 +133,14 @@ middleware. A command normally returns `void`. A scalar or DTO verdict may be
 returned for transport steering, but never a domain object, and downstream
 domain behavior must not depend on it. A query returns its read result.
 
-The WordPress command chain is shown below.
-
-```text
-CorrelationMiddleware
-  -> TransactionMiddleware
-  -> IntentsMiddleware
-  -> DomainEventsPublishMiddleware
-  -> SelfExecutingCommandMiddleware
-  -> CommandHandlerMiddleware
-```
-
-`IntentsMiddleware` (0.6.13) lets a handler wrap a call into foreign code in
-`Intents::capture()` and fails the act if it leaves a captured command
-undecided; see `docs/intents.md`.
-
-The stock `TransactionMiddleware` opens a wpdb transaction only for a command
-implementing `ITransactionalCommand`. A plain or self-handling command must add
-that marker when its aggregate and outbox writes need atomic commit. For custom
-Doctrine/PDO middleware, inspect and test the consumer's actual opt-in rule.
-
-The query chain contains only the self-executing terminal followed by the
-normal query-handler terminal.
+For atomic writes and outbox records, implement `ITransactionalCommand`
+with stock middleware. Check the actual transaction gate, shared connection
+and result propagation on custom hosts. WordPress consumers should verify
+the [bus order](../../../docs/wiring-a-consumer.md#command-and-query-buses)
+and [captured intents](../../../docs/intents.md) when foreign hooks re-enter.
+For Symfony effects check the pinned bundle's journal behavior on a crash
+between provider success and local recording. A replay key alone cannot
+guarantee exactly one remote call.
 
 ## Event boundary
 
@@ -162,7 +148,8 @@ normal query-handler terminal.
 
 Extend `DomainEvent`, implement `payload()`, and record the event on an
 aggregate with `event()`. The aggregate repository collects it into
-`EventsUnitOfWork`; publication remains inside the command transaction.
+`EventsUnitOfWork`; the middleware publishes synchronously.
+Atomicity requires the transaction described above.
 
 Use a synchronous event handler only when the reaction must commit atomically
 with the raising command. It may call repositories or domain services directly,
@@ -210,176 +197,30 @@ WordPress consumers react with subclasses of
 their `Application\IntegrationListeners` service namespace. Its only policy is
 `get_event_class()` plus `get_command()`.
 
-## Correlation and tracing
+## Read only the relevant details
 
-`Correlation` is the runtime facade. `TraceContext` is the immutable propagated
-value containing the correlation ID, current cause, and story sequence.
-
-- Inside a guaranteed command/event/process scope, read
-  `Correlation::current()`.
-- When flat execution is legitimate, use `Correlation::peek()` to avoid
-  minting a root merely by observing it.
-- Use `Correlation::within($context, $work)` only when implementing a real
-  boundary adapter that restores a propagated context. The framework's normal
-  buses, outbox, listeners, and process runner already establish scopes.
-- Do not store mutable global correlation state or manually copy IDs between
-  ordinary handlers. Preserve the integration envelope instead.
-
-Commands, integration publications, process starts/wakes, and workflow work
-write causation edges into consumer-scoped records. The current dashboard trace
-is scoped to one selected consumer. The v2 unified-trace direction can stitch
-participants because correlation travels with integration events; it does not
-require one shared audit table.
-
-## Behaviour workflow routines
-
-Use `BehaviourWorkflow` for a configurable sequence whose behaviour kinds,
-work items, batching, retry, waiting, or forking are persisted. The current
-runtime is deliberately paired with a consumer `WorkflowHandler` command
-handler:
-
-- `get_workflows()` selects persisted workflow aggregates for the command.
-- `generate_work_items()` deterministically creates the step ledger.
-- `execute_one()` enacts one configured behaviour, directly or through a
-  domain service.
-- `reschedule()` chooses the consumer's continuation mechanism.
-
-Workflow state belongs in `BehaviourWorkflow` and its repositories. Handler
-properties are request-local convenience, not durable session state. Do not
-turn every retry, mail send, or internal behaviour into a nested command merely
-because commands are the outer write boundary. The driving command owns one
-workflow pass; the paired policy enactor performs the routine inside it.
-
-Use a `LongProcess` instead when the lifecycle itself is developer-authored and
-its purpose is to coordinate distinct commands over time.
-
-## Long processes
-
-A `LongProcess` is persistent lifecycle state, never a service resolved for
-execution from the container. Protected step methods return `Result` values
-containing typed lifecycle payload, commands, an await mechanism, scheduling,
-or checkpoints.
-
-- `#[StartsOn(Event::class)]` plus `from_event()` is the normal reactive start.
-- `#[Awaits(Event::class)]` registers wake routes.
-- `#[Compensates('step_name')]` associates compensation.
-- Use `AwaitEvent` for one arrival and `AwaitAll` for durable fan-in.
-- A process may return commands because coordinating separate units of work is
-  its purpose. The resulting domain work announces any further integration
-  events.
-
-**When to use one.** A `LongProcess` is reserved for a flow that is a business
-process you can give a good name, may span time (awaits, alarms, waits), and
-makes sense to have all in one place, which is the `LongProcess` row of the
-selection table above. Anything else is a single command, a listener, or a
-behaviour workflow.
-
-**Why a process, and why its step names matter.** A `LongProcess` keeps a
-multi-step flow in one class, in order, instead of hiding it in an integration
-event dance, where each listener works out from state where the flow is and the
-story exists nowhere in the code. Having the flow in one place pays off even
-when the step names are technical. Naming the steps in the business's words
-makes it pay off more, because that one place then reads as the business story:
-
-- **Steps are verbs in the domain's words**, and the method list reads as the
-  story. Not `push_target` / `probe_target` / `settle_target`, but
-  `add_app_to_annual_subscription`, `remove_app_from_monthly_subscription`,
-  `grant_the_new_entitlement`, with
-  `#[Compensates('add_app_to_annual_subscription')] take_app_back_off_annual`.
-- **One process per business story.** A generic process covering subscribe,
-  release, reversal, same-cycle plan change and cycle change is what forces
-  generic "target/source leg" vocabulary. Split it.
-- **Engine concerns are not steps** where the library has a mechanism:
-  timeouts on the await (`timeout_seconds` and `on_timeout`; `within()` /
-  `until()` on `AwaitAny`), retries on `#[RetryStep]`, idempotent external
-  calls on an effect command, undo on `#[Compensates]`.
-
-For retained and dumped Symfony containers, register process classes as
-private discovery definitions tagged `ddd.long_process`. Call
-`DDDCompilerPasses::register($container_builder)` after loading all service
-resources and before `compile()` in development, tests, and production builds.
-The pass materializes `LongProcessCatalog`; runtime registration reads the
-catalog without constructing process objects or querying tags from a dumped
-container.
-
-## Touches and Biography
-
-Annotate the integration record that is actually published with repeatable
-`#[Touches(Op::Created|Updated|Deleted, AggregateClass::class, id: '...')]`.
-The outbox/event bookkeeping projects these declarations into the consumer's
-touches table. The dashboard Biography is a read model over those rows, not an
-event store or write authority.
-
-For a rich domain event that announces a separate scalar integration twin,
-place `#[Touches]` on the twin. `EventRouter` publishes `to_integration()` and
-does not copy attributes from the source event.
-
-Use class references in code. If an aggregate with recorded touches is renamed,
-override `canonical_name()` to preserve its historical at-rest name. Run
-`IntegrationConformance` so invalid aggregate references or unresolved IDs fail
-in CI rather than disappearing from Biography.
-
-## Top-level consumers and modules
-
-A top-level consumer owns a prefix, config, tables, container, workers,
-migrations, and dashboard entry. It calls `TangibleDDD\WordPress\boot()` after
-the winning framework initializes, normally at `plugins_loaded:10`.
-
-A consumer module contributes a strict descendant namespace through a separate
-compiled container while sharing its host's exact runtime identity. A sidecar
-plugin is one packaging form. It calls `boot_module()` at
-`plugins_loaded:30`, after the host is registered. Module runtime wiring runs
-at `init:3`, after host hooks at `init:2`.
-
-Module rules:
-
-- Bind `IDDDConfig` with `ConsumerRegistry::config_for($host_prefix)`.
-- Import the host's actual stateful middleware, outbox, unit of work, and
-  `ProcessRunner` with `ConsumerRegistry::service_for()`. Do not construct
-  lookalikes.
-- Keep terminal command/query resolution and module dependencies in the module
-  container.
-- Compile the module's own `LongProcessCatalog`; `boot_module()` validates and
-  registers its entries on the exact host runner.
-- Never mutate a retained, compiled, or dumped host container.
-- `ConsumerRegistry::all()` remains top-level only. Use `modules_for()` for the
-  routing overlay.
-- Before removing a module, drain, migrate, fail, or preserve compatibility for
-  active process rows containing its class names.
-
-Use the [consumer module guide](../../../docs/consumer-modules.md) for the exact
-factory services, load order, failure modes, and dumped-container tests.
-
-## Removed surfaces
-
-Do not reintroduce old names found in historical plans:
-
-| Removed surface | Current contract |
-| --- | --- |
-| `CorrelationContext` | `Correlation` facade plus immutable `TraceContext` |
-| `CommandAuditMiddleware` | Audit is owned by `CorrelationMiddleware` |
-| `AsyncWordPressActionHandler` | Integration event, listener, then command |
-| `TransportEnvelope` | `IntegrationEnvelope` |
-| WordPress-namespace consumer registry aliases | `TangibleDDD\Infra\Consumers` classes |
-| Runtime tag scanning as the production path | Compiled `LongProcessCatalog` |
-
-Historical docs may preserve these names as evidence. They are not migration
-examples unless the current release ledger explicitly says so.
+- **Time and retries.** Decide [who owns the lifecycle](../../../docs/consumer-design-interview.md#choose-no-orchestrator-a-routine-or-a-longprocess).
+  Keep a configurable routine's cursor in durable state. Give a long
+  process one business story and steps named for business actions.
+  Use the framework's timeouts, retries and compensation mechanisms.
+  For WordPress check [process discovery](../../../docs/wiring-a-consumer.md#long-process-discovery).
+- **Tracing.** Read [trace and Biography guidance](../../../docs/consumer-design-interview.md#plan-biography-and-trace-visibility).
+  Use `Correlation::current()` inside a known scope and `peek()` when
+  observing outside one. Reserve `within()` for a boundary restoring
+  propagated context. Keep `#[Touches]` on the published integration
+  record. Preserve historical `canonical_name()` on rename.
+- **WordPress modules.** Follow the [module guide](../../../docs/consumer-modules.md)
+  for service identity, boot order, process discovery and removal. Keep
+  stateful services shared with the host and terminal resolution local.
+- **Upgrades.** Check the target version's source, migration ledger and
+  [modeling rules](../../../docs/modeling-rules.md) before adapting old
+  examples. Never infer a current API from a historical plan.
 
 ## Finish checklist
 
-- Installed version and winning runtime copy verified.
-- State-changing entry points use the command bus; query paths stay read-only.
-- Commands that require the stock database transaction implement
-  `ITransactionalCommand`; custom transaction gates are explicitly tested.
-- Command, event, routine, and long-process boundaries match their lifecycles.
-- Container YAML and every build path register the current middleware/catalog
-  contracts.
-- Integration wire changes have publisher and subscriber tests.
-- Process discovery is tested against the actual dumped container, not only a
-  `ContainerBuilder`.
-- Consumer modules preserve host object identity and never appear as a second
-  persistence consumer.
-- Consumer suite, framework conformance, migrations, and dashboard smoke pass.
-- No new violations of the [modeling rules](../../../docs/modeling-rules.md):
-  the consumer's Phan baseline did not grow.
+- Confirm the installed version, host and actual middleware.
+- Explain the decision owner, independent intent and most revealing failure test.
+- Check every writer, transaction and event exception touched by the change.
+- Verify wire compatibility at both ends, including pending deliveries.
+- Run the applicable consumer tests and conformance checks. For wiring
+  changes test the production container. Report what ran and any gaps.
