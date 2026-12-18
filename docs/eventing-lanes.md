@@ -1,9 +1,25 @@
 # Eventing lanes
 
-**Status: CURRENT** (0.6.x, eventing hardening batch). The doctrine for where
+**Status: CURRENT**. The doctrine for where
 an event may be raised, and the fences that keep each lane honest.
 
 One rule generates everything else: **raise it on whom it happened to.**
+
+## Review new call sites
+
+Use `IntegrationConformance::handler_raised_events($src_dir, $reviewed)`
+for coordinator raises in command and handler directories, including
+vertical slices. It also checks files naming `SelfHandlingCommand` or
+`RaisesEvents`. The expanded scope can reveal previously missed calls
+when upgrading. Review each before changing the allowlist.
+
+Run `IntegrationConformance::direct_event_calls($src_dir, $reviewed_direct)`
+separately. It inventories literal `->publish(` and `->record(` calls in
+files naming `IIntegrationEventBus` and `EventsUnitOfWork` respectively.
+These are text searches. Comments and unrelated receivers can match.
+Indirect calls, different formatting and inherited dependencies can escape.
+Keep an explanation beside each reviewed exception and recheck additions
+inside allowlisted classes. Neither check proves ownership.
 
 ## The three raising lanes
 

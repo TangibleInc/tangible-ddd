@@ -102,6 +102,11 @@ change require editing Team persistence? Would a stale delivery after
 revocation restore access? Preserve existing wire identities and queued
 payloads when moving the producer.
 
+In the source checkout run `vendor/bin/phpunit --filter MembershipDeliveryTest`
+with PDO SQLite. The fixture uses the real repository and middleware with
+small local outbox and placement tables. It demonstrates atomic rollback
+and stale delivery. Test concurrency and relay behavior on the target host.
+
 For external evidence distinguish what we committed, what a provider
 reported and what we currently believe. Storing a notification proves
 receipt. Deciding readiness requires an authority and freshness rule.
