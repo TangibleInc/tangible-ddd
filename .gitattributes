@@ -4,15 +4,18 @@
 # Patterns are anchored and name the directory itself: git archive skips an
 # export-ignored directory as a whole. Guarded by ReleaseArtifactTest.
 #
-# Three documents ship, because a consumer's AGENTS.md links to them inside
-# vendor/ (0.6.8): docs/agents.md, docs/modeling-rules.md and the tangible-ddd
-# skill. So docs/ and .claude/ are ignored by their children, not as a whole,
-# and those paths are reset to unspecified. Guarded by
-# DocumentationCurrentnessTest.
+# Keep the consumer skill and its operational guides in Composer downloads.
+# DocumentationCurrentnessTest verifies relative links inside the archive.
 
 /tests                      export-ignore
 /tools                      export-ignore
 /docs/*                     export-ignore
+/docs/consumer-design-interview.md   !export-ignore
+/docs/consistency-and-recovery.md              !export-ignore
+/docs/eventing-lanes.md              !export-ignore
+/docs/consumer-modules.md            !export-ignore
+/docs/wiring-a-consumer.md           !export-ignore
+/docs/intents.md                     !export-ignore
 /docs/agents.md             !export-ignore
 /docs/modeling-rules.md     !export-ignore
 /examples                   export-ignore

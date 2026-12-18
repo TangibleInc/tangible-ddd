@@ -12,6 +12,9 @@ final class DocumentationCurrentnessTest extends TestCase {
     'AGENTS.md',
     'GLOSSARY.md',
     'docs/adr/README.md',
+    'docs/consistency-and-recovery.md',
+    'docs/eventing-lanes.md',
+    'examples/symfony/README.md',
     'docs/README.md',
     'docs/wiring-a-consumer.md',
     'docs/consumer-design-interview.md',
@@ -28,6 +31,12 @@ final class DocumentationCurrentnessTest extends TestCase {
    * the Composer download must keep them.
    */
   private const SHIPPED_TO_CONSUMERS = [
+    'docs/consumer-design-interview.md',
+    'docs/consistency-and-recovery.md',
+    'docs/eventing-lanes.md',
+    'docs/consumer-modules.md',
+    'docs/wiring-a-consumer.md',
+    'docs/intents.md',
     'docs/agents.md',
     'docs/modeling-rules.md',
     '.claude/skills/tangible-ddd/SKILL.md',
@@ -42,6 +51,7 @@ final class DocumentationCurrentnessTest extends TestCase {
   ];
 
   private const TRANSACTION_GUIDES = [
+    'docs/consistency-and-recovery.md',
     'README.md',
     'docs/wiring-a-consumer.md',
     'docs/consumer-design-interview.md',
@@ -180,6 +190,37 @@ final class DocumentationCurrentnessTest extends TestCase {
     );
   }
 
+  public function test_consumer_links_resolve_in_the_release_archive(): void {
+    if( !file_exists(self::$root . '/.git') ) {
+      $this->markTestSkipped('Requires a git checkout');
+    }
+
+    $dir = sys_get_temp_dir() . '/ddd-guides-' . bin2hex(random_bytes(8));
+    mkdir($dir, 0700);
+    try {
+      $command = 'git -C ' . escapeshellarg(self::$root)
+        . ' archive --format=tar HEAD | tar -xf - -C ' . escapeshellarg($dir);
+      exec($command, $output, $status);
+      $this->assertSame(0, $status);
+      foreach( self::SHIPPED_TO_CONSUMERS as $file ) {
+        $this->assert_links_resolve($dir . '/' . $file, $file);
+      }
+    } finally {
+      $files = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
+      );
+      foreach( $files as $item ) {
+        if( $item->isDir() && !$item->isLink() ) {
+          rmdir($item->getPathname());
+        } else {
+          unlink($item->getPathname());
+        }
+      }
+      rmdir($dir);
+    }
+  }
+
   #[DataProvider( 'operational_files' )]
   public function test_local_links_in_operational_documents_resolve( string $file ): void {
     $path = self::$root . '/' . $file;
@@ -187,6 +228,11 @@ final class DocumentationCurrentnessTest extends TestCase {
       $this->markTestIncomplete( "$file does not exist yet" );
     }
 
+    $this->assert_links_resolve($path, $file);
+  }
+
+  private function assert_links_resolve(string $path, string $file): void {
+    $this->assertFileExists($path);
     $contents = (string) file_get_contents( $path );
     $contents = preg_replace( '/^(?:```|~~~).*?^(?:```|~~~)\s*$/ms', '', $contents ) ?? $contents;
     preg_match_all( '/!?\[[^\]]*\]\(([^)]+)\)/', $contents, $matches );

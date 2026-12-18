@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
  * (register 1.1 and 1.5, report F-15). The root artifact is the root files,
  * loader/, packages/ddd-core and packages/ddd-wp from the same commit.
  * Tests, tools, examples, ddd-symfony and ddd-conformance never ship. Of the
- * docs, only the three a consumer's AGENTS.md links to ship (0.6.8).
+ * docs, only the consumer guides ship.
  *
  * Asserted through `git check-attr`, which evaluates .gitattributes from the
  * working tree, so the rule holds before anything is committed under these
@@ -47,6 +47,12 @@ class ReleaseArtifactTest extends TestCase
             'packages/ddd-wp/composer.json',
             'loader', 'loader/tangible-ddd-0_9_4.php', 'loader/winner-autoloader.php',
             'loader/load-diagnostics.php', 'compat', 'compat/aliases.php',
+            'docs/consumer-design-interview.md',
+            'docs/consistency-and-recovery.md',
+            'docs/eventing-lanes.md',
+            'docs/consumer-modules.md',
+            'docs/wiring-a-consumer.md',
+            'docs/intents.md',
             'docs', 'docs/agents.md', 'docs/modeling-rules.md',
             '.claude', '.claude/skills', '.claude/skills/tangible-ddd',
             '.claude/skills/tangible-ddd/SKILL.md',

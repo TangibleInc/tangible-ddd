@@ -1,6 +1,12 @@
 # Tangible DDD for coding agents
 
-**Status:** CURRENT for the 0.6.x line.
+**Status:** CURRENT for the shared model and WordPress integration.
+
+For Symfony, use the [shared decision questions](../.claude/skills/tangible-ddd/SKILL.md#before-choosing-classes)
+and the pinned source checkout's `examples/symfony/README.md` for host APIs.
+The plugin installation, listener registration and Phan checks below are
+WordPress-specific. In a distribution without development files, use the
+source reference in `composer.lock` to find the matching tests and ledger.
 
 This is the entry point for a coding agent working in a project built on
 Tangible DDD. It is short on purpose: it tells you what to read, the rules you
@@ -24,12 +30,18 @@ project has locked. See [Pointing a project at this file](#pointing-a-project-at
 
 | You are | Read |
 | --- | --- |
+| Modeling an aggregate | [Repository rules](modeling-rules.md#ddd-l3-repository-interfaces-are-domain-contracts) and [authority questions](consumer-design-interview.md#locate-authority-and-invariants) |
+| Writing a worker | [Event ownership](eventing-lanes.md) and [redelivery](consistency-and-recovery.md#duplicate-integration-delivery) |
+| Changing a contested write | [Concurrent mutation](consistency-and-recovery.md#concurrent-mutation) and [lock lifetime](consistency-and-recovery.md#lock-lifetime-and-ordering) |
+| Calling an external system | [Context map](consumer-design-interview.md#map-the-bounded-contexts), [effects](consistency-and-recovery.md#concurrent-effects) and [reconciliation](consistency-and-recovery.md#reconciliation-and-historical-scope) |
+| Writing a consumer overlay | [Overlay rules](modeling-rules.md#consumer-overlays) and [worked example](eventing-lanes.md#when-a-license-expires) |
 | Changing domain or application code | [Modeling rules](modeling-rules.md), then the [agent skill](../.claude/skills/tangible-ddd/SKILL.md) |
+| Publishing or reacting to a change | [Event ownership and exceptions](eventing-lanes.md) |
 | Designing something whose boundaries are unclear | [Consumer design interview](consumer-design-interview.md), before any code |
 | Wiring a container, a consumer, or its tables | [Wiring a consumer](wiring-a-consumer.md) |
 | Adding a module to another consumer | [Consumer modules](consumer-modules.md) |
-| Upgrading the framework | The [release ledger](migration-0.2-to-0.3.md) entry for every version in between |
-| Following an old plan or spec | The [documentation map](README.md) first: historical documents are not guides |
+| Upgrading the framework | Check the target tag’s CHANGELOG and each intervening release. See the [0.9.4 ledger snapshot](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/migration-0.2-to-0.3.md) |
+| Following an old plan or spec | The [documentation map](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/README.md) first: historical documents are not guides |
 
 ## The rules, in one line each
 
@@ -42,9 +54,9 @@ messages.
 - **DDD-L1** The domain depends only on itself, `TangibleDDD\Domain`,
   `TangibleDDD\IncorrectUsage`, PHP, and the pure libraries the project lists.
   No WordPress, no persistence.
-- **DDD-L2** Only domain services (classes implementing `IDomainService`) use
-  repositories. Aggregates, entities, and value objects never do.
-- **DDD-L3** Repository interfaces live in the domain and speak domain types.
+- **DDD-L2** Within the domain, only domain services use repositories.
+  Application handlers can load and save aggregates directly. Aggregates, entities, and value objects never do.
+- **DDD-L3** Repository contracts state the consistency required in domain terms. Infra owns locking and refresh.
 - **DDD-L4** The application layer never references adapters. Queries return
   application DTOs, not response classes from the API.
 - **DDD-L5** Adapters (REST, admin screens, CLI, hook callbacks) write only by
@@ -53,7 +65,8 @@ messages.
 
 **Messages**
 
-- **DDD-M1** A command handler or synchronous event handler never sends a
+- **DDD-M1** One request can have several outcomes. Check independent
+  consent and authority before merging intents. A command handler or synchronous event handler never sends a
   command. Do same-transaction work directly; start later work from an
   integration event. When foreign code you call re-enters one of our own
   entry points that sends one, wrap the call in `Intents::capture()` and
@@ -62,7 +75,7 @@ messages.
 - **DDD-M3** An integration listener only turns the event into a command, or
   `null`. It has no dependencies and makes no decisions.
 - **DDD-M4** A command returns nothing that domain code depends on.
-- **DDD-M5** A command whose writes must commit together implements
+- **DDD-M5** Identify the protection against competing writers. A command whose writes must commit together implements
   `ITransactionalCommand`. Being on the command bus does not open a
   transaction.
 - **DDD-M6** A `LongProcess` returns commands, awaits, and schedules. It never
@@ -71,13 +84,15 @@ messages.
 **Events**
 
 - **DDD-E1** Aggregates record events; the repository that saves them calls
-  `collect_from()`.
+  `collect_from()`. Review coordinator exceptions and transport relays
+  against the [eventing lanes](eventing-lanes.md).
 - **DDD-E2** `EventsUnitOfWork` is injected, never cached in a static.
 - **DDD-E3** After the handler returns, only integration announcements may be
   recorded.
 - **DDD-E4** An integration event's constructor is its wire schema. Renaming a
   parameter is a breaking change for every subscriber.
 - **DDD-E5** `#[Touches]` goes on the record that is actually published.
+- **DDD-E6** The receiving context owns the response to a published change.
 
 **Naming**
 
@@ -101,6 +116,10 @@ messages.
   ownership is unclear, ask before writing code.
 - **DDD-J4** A chain of processes nobody designed is a modeling question, not
   an accident to keep.
+- **DDD-J5** Identify the context that can make the decision.
+- **DDD-J6** Distinguish commitments, evidence and interpretations.
+- **DDD-J7** Preserve earlier targets and check current authority.
+- **DDD-J8** Specify what can safely repeat at each failure boundary.
 
 ## How to work
 

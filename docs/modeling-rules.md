@@ -1,6 +1,6 @@
 # Modeling rules
 
-**Status:** CURRENT for the 0.6.x line.
+**Status:** CURRENT. Check host-specific registration and enforcement against the installed adapter.
 
 This is the checkable list of rules a Tangible DDD consumer follows. Each rule
 has a stable ID, the reason it exists, and how it is enforced. Humans read it
@@ -10,7 +10,7 @@ reports violations by the same IDs.
 The [canonical agent skill](../.claude/skills/tangible-ddd/SKILL.md) explains
 how to choose between the framework's constructs. This document states what
 must hold once the choice is made. When they disagree, follow the source
-order in the [documentation map](README.md) and fix whichever is wrong.
+order in the [documentation map](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/README.md) and fix whichever is wrong.
 
 ## How to read a rule
 
@@ -60,7 +60,7 @@ layer does not matter.
 
 Code in the Domain layer references only the consumer's own Domain code, the
 `TangibleDDD\Domain` contracts, `TangibleDDD\IncorrectUsage` (the programming
-error any layer may throw, [ADR 0018](adr/0018-incorrect-usage-is-an-error.md)),
+error any layer may throw, [ADR 0018](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/adr/0018-incorrect-usage-is-an-error.md)),
 PHP itself, and the pure libraries the consumer lists. It does not reference the consumer's Application, Infra, or
 adapter code, WordPress functions or classes, or persistence libraries.
 
@@ -75,7 +75,7 @@ Application DTO in a static factory, `from_dto()` (with `from_dto_list()` or
 factory reads the DTO's fields and calls the class's own constructors or other
 DTO factories; it calls no service, repository, handler, or WordPress
 function. Application types appear in the domain only in these factories and
-their `use` statements ([ADR 0020](adr/0020-domain-classes-build-themselves-from-dtos.md)).
+their `use` statements ([ADR 0020](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/adr/0020-domain-classes-build-themselves-from-dtos.md)).
 
 - **Why:** domain rules must be testable without WordPress or a database, and
   every other layer depends on the domain. A domain that reaches outward
@@ -87,7 +87,7 @@ their `use` statements ([ADR 0020](adr/0020-domain-classes-build-themselves-from
 - **Enforced by:** Phan (planned): an Application reference outside a DTO
   factory.
 
-### DDD-L2: Only domain services use repositories
+### DDD-L2: Within the domain layer, only domain services may use repositories
 
 Aggregates, entities, value objects, and domain events never depend on a
 repository or on another service. Domain services, the classes implementing
@@ -104,9 +104,14 @@ A repository interface lives in the Domain layer and its signatures use only
 domain types, scalars, and framework domain types. Its implementation lives in
 Infra.
 
+State the consistency a decision requires. Infra implements lock acquisition,
+ordering, refresh, mapping and conditional writes. A repository persisting
+an event-recording root also satisfies DDD-E1. A direct read projection
+need not load an aggregate.
+
 - **Why:** an interface that names a persistence type makes the domain depend
   on how it is stored, which DDD-L1 exists to prevent.
-- **Enforced by:** Phan (planned).
+- **Enforced by:** Review and repository tests for consistency. Phan checks for type dependencies are planned.
 
 ### DDD-L4: The application layer does not depend on adapters
 
@@ -139,6 +144,10 @@ an aggregate's methods directly.
 
 ### DDD-M1: One command, one intent
 
+Review the actor, consent, authority and refusal for each branch. Starting
+or resuming an attempt can serve one request. Registering an account under
+new consent can require a separate intent even within one sign-in route.
+
 A command handler, a self-handling command, and a synchronous domain event
 handler never send a command. Same-transaction work is done directly through
 aggregates, repositories, or domain services; later work starts from an
@@ -149,13 +158,13 @@ integration event.
   does not model.
 - **Enforced by:** Runtime — `CorrelationMiddleware` throws
   `CommandDispatchedInsideCommand`, an `IncorrectUsage` (`\Error`), so a
-  surrounding `catch (\Exception)` cannot hide it ([ADR 0018](adr/0018-incorrect-usage-is-an-error.md)).
+  surrounding `catch (\Exception)` cannot hide it ([ADR 0018](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/adr/0018-incorrect-usage-is-an-error.md)).
   `Intents::capture()` is a containment valve for our own entry points
   re-entered through foreign code, not a licence: a handler that sends a
   command itself is still a violation. A command such an entry point sends
   inside the window the act declares is captured as an intent, and the act must
   fulfil or reject each one before it ends
-  ([captured intents](intents.md), [ADR 0019](adr/0019-captured-intents.md)).
+  ([captured intents](intents.md), [ADR 0019](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/adr/0019-captured-intents.md)).
   Phan (planned) for the static case.
 
 ### DDD-M2: Queries only read
@@ -182,19 +191,27 @@ The listener has no other dependencies.
 
 ### DDD-M4: A command's result is never domain state
 
-`ICommandHandler::handle()` returns `void`. A self-handling command returns
+`ICommandHandler::handle()` returns `void`. A paired handler implementing
+`IReturningCommandHandler` may return a scalar or DTO receipt. Verify the
+host propagates it. The receipt precedes synchronous reactions. Use a query
+for state they produce. A self-handling command returns
 `void`, or a scalar or DTO verdict used only to steer its transport. It never
 returns a domain object, and no later domain step depends on its result.
 
 - **Why:** a command is an intent, not a query. A result that domain code
   depends on couples two units of work that should be independent.
-- **Enforced by:** the interface for handlers; Phan (planned) for
-  self-handling commands.
+- **Enforced by:** the void interface, review of receipts and host tests for result propagation.
 
 ### DDD-M5: Atomic writes opt in to a transaction
 
 A command whose aggregate writes and integration events must commit together
-implements `ITransactionalCommand` when the stock wpdb middleware is used.
+implements `ITransactionalCommand` with the stock wpdb or portable transaction middleware.
+
+For a contested invariant identify every writer, including imports and
+workers. Specify the constraint, conditional write or lock that prevents
+two simultaneous acceptances. Check the connection, ordering and lifetime
+through commit. Test competing writers at the point of contention.
+See [consistency and recovery](consistency-and-recovery.md).
 
 - **Why:** being on the command bus does not open a transaction. Without the
   marker, the aggregate can commit while its outbox record does not, or the
@@ -231,8 +248,14 @@ persists an aggregate hands its events to `EventsUnitOfWork::collect_from()`,
 and a repository that persists aggregates receives `EventsUnitOfWork` in its
 constructor.
 
+Review [eventing lanes](eventing-lanes.md) for exceptions. A coordinator
+without an aggregate owner may use `RaisesEvents` with a reviewed allowlist
+entry. Reserve direct publication for transport fan-out. Review raw unit of
+work recording separately. A class scan cannot establish ownership.
+
 - **Why:** an event that is recorded but never collected is silently lost.
-- **Enforced by:** Phan: `DDDAggregateEventCollectionPlugin`.
+- **Enforced by:** `DDDAggregateEventCollectionPlugin` for collection,
+  `IntegrationConformance::handler_raised_events()` and review for exceptions.
 
 ### DDD-E2: The events unit of work is never cached
 
@@ -273,6 +296,16 @@ class references. An aggregate with recorded touches that is renamed overrides
   from the source event, so touches on the wrong class never reach the
   Biography.
 - **Enforced by:** Conformance: `IntegrationConformance`.
+
+### DDD-E6: The receiving context owns its response
+
+Publish a change the producer has authority to assert. Each independent
+receiver translates the integration event into its own intent (DDD-M3).
+Keep policy and retry decisions with the receiver. Preserve pending
+deliveries when migrating producers. See [eventing lanes](eventing-lanes.md).
+
+- **Why** — A license can expire while a second grant still permits access.
+- **Enforced by** — Review and receiver tests with overlapping grants.
 
 ## Naming
 
@@ -351,6 +384,11 @@ These rules cannot be checked mechanically. Reviews apply them.
 
 ### DDD-J1: The construct matches the lifecycle
 
+A handler can own the decision specific to its intent and use several
+repositories. Keep shared invariants with their aggregate. Extract a
+domain service when multiple intents need the same business operation
+and no aggregate owns it. Dependency count alone proves nothing.
+
 Choose between aggregate method, domain service, command, query, domain event,
 integration event, behaviour routine, and long process by the table in the
 [agent skill](../.claude/skills/tangible-ddd/SKILL.md#choose-the-construct).
@@ -388,6 +426,44 @@ across consumer boundaries is normally fine; depth accumulating inside one
 consumer usually means one `LongProcess` is doing what one process should.
 
 - **Enforced by:** Review.
+
+### DDD-J5: Identify the decision owner
+
+For a new or disputed boundary name the bounded context, its invariant,
+the upstream information it accepts and who may change the decision.
+Check what happens if a downstream system is unavailable.
+
+- **Why** — Two contexts can share storage yet have different authority.
+- **Enforced by** — Review of callers and competing writers.
+
+### DDD-J6: Preserve the basis for consequential decisions
+
+Distinguish a commitment, reported evidence and a revisable interpretation.
+Keep source and time where material. Specify how stale, ambiguous or
+contradictory evidence can change a decision. Choose storage to suit the
+domain.
+
+- **Why** — Receiving a notification proves receipt. Its claims can be stale.
+- **Enforced by** — Review and tests with conflicting evidence.
+
+### DDD-J7: Preserve historical scope and check current authority
+
+Retain or recover the targets of earlier work when reversal is possible.
+Recheck eligibility for a new action at delivery. Preserve the original
+occurrence when recording history.
+
+- **Why** — Today's policy may omit a resource that still needs cleanup.
+- **Enforced by** — Review and tests for removed targets and later grants.
+
+### DDD-J8: Establish retry safety at each failure boundary
+
+For each retry identify the owner, work identity, proof of prior completion,
+safe part to repeat and stop condition. Distinguish database rollback,
+command replay, event redelivery and unknown external outcomes. Use the
+[recovery guide](consistency-and-recovery.md) to choose failure tests.
+
+- **Why** — Rolling back a local write cannot undo a remote operation.
+- **Enforced by** — Review and failure tests at the applicable boundaries.
 
 ## Consumer overlays
 

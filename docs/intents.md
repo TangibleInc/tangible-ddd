@@ -3,7 +3,7 @@
 > **Status: CURRENT** (since 0.6.13; filters since 0.6.14). How an act contains one of our own entry
 > points being re-entered through foreign code, without breaking DDD-M1. The
 > decision and its rejected alternatives are in
-> [ADR 0019](adr/0019-captured-intents.md).
+> [ADR 0019](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/adr/0019-captured-intents.md).
 
 An act never nests ([DDD-M1](modeling-rules.md#ddd-m1-one-command-one-intent)).
 A command sent while an act is open throws `CommandDispatchedInsideCommand`, an
