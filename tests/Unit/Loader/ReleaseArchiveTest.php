@@ -123,6 +123,7 @@ final class ReleaseArchiveTest extends TestCase
             'packages/ddd-wp/wordpress/hooks.php' => "<?php\n",
             // the consumer guides
             'docs/consumer-design-interview.md' => "x\n",
+            'docs/consistency-and-recovery.md' => "x\n",
             'docs/eventing-lanes.md' => "x\n",
             'docs/consumer-modules.md' => "x\n",
             'docs/wiring-a-consumer.md' => "x\n",

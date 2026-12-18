@@ -11,6 +11,7 @@
 /tools                      export-ignore
 /docs/*                     export-ignore
 /docs/consumer-design-interview.md   !export-ignore
+/docs/consistency-and-recovery.md              !export-ignore
 /docs/eventing-lanes.md              !export-ignore
 /docs/consumer-modules.md            !export-ignore
 /docs/wiring-a-consumer.md           !export-ignore

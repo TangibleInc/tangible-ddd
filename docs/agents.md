@@ -30,6 +30,11 @@ project has locked. See [Pointing a project at this file](#pointing-a-project-at
 
 | You are | Read |
 | --- | --- |
+| Modeling an aggregate | [Repository rules](modeling-rules.md#ddd-l3-repository-interfaces-are-domain-contracts) and [authority questions](consumer-design-interview.md#locate-authority-and-invariants) |
+| Writing a worker | [Event ownership](eventing-lanes.md) and [redelivery](consistency-and-recovery.md#duplicate-integration-delivery) |
+| Changing a contested write | [Concurrent mutation](consistency-and-recovery.md#concurrent-mutation) and [lock lifetime](consistency-and-recovery.md#lock-lifetime-and-ordering) |
+| Calling an external system | [Context map](consumer-design-interview.md#map-the-bounded-contexts), [effects](consistency-and-recovery.md#concurrent-effects) and [reconciliation](consistency-and-recovery.md#reconciliation-and-historical-scope) |
+| Writing a consumer overlay | [Overlay rules](modeling-rules.md#consumer-overlays) and [worked example](eventing-lanes.md#when-a-license-expires) |
 | Changing domain or application code | [Modeling rules](modeling-rules.md), then the [agent skill](../.claude/skills/tangible-ddd/SKILL.md) |
 | Publishing or reacting to a change | [Event ownership and exceptions](eventing-lanes.md) |
 | Designing something whose boundaries are unclear | [Consumer design interview](consumer-design-interview.md), before any code |
@@ -51,7 +56,7 @@ messages.
   No WordPress, no persistence.
 - **DDD-L2** Within the domain, only domain services use repositories.
   Application handlers can load and save aggregates directly. Aggregates, entities, and value objects never do.
-- **DDD-L3** Repository interfaces live in the domain and speak domain types.
+- **DDD-L3** Repository contracts state the consistency required in domain terms. Infra owns locking and refresh.
 - **DDD-L4** The application layer never references adapters. Queries return
   application DTOs, not response classes from the API.
 - **DDD-L5** Adapters (REST, admin screens, CLI, hook callbacks) write only by
@@ -70,7 +75,7 @@ messages.
 - **DDD-M3** An integration listener only turns the event into a command, or
   `null`. It has no dependencies and makes no decisions.
 - **DDD-M4** A command returns nothing that domain code depends on.
-- **DDD-M5** A command whose writes must commit together implements
+- **DDD-M5** Identify the protection against competing writers. A command whose writes must commit together implements
   `ITransactionalCommand`. Being on the command bus does not open a
   transaction.
 - **DDD-M6** A `LongProcess` returns commands, awaits, and schedules. It never
@@ -87,6 +92,7 @@ messages.
 - **DDD-E4** An integration event's constructor is its wire schema. Renaming a
   parameter is a breaking change for every subscriber.
 - **DDD-E5** `#[Touches]` goes on the record that is actually published.
+- **DDD-E6** The receiving context owns the response to a published change.
 
 **Naming**
 
@@ -110,6 +116,10 @@ messages.
   ownership is unclear, ask before writing code.
 - **DDD-J4** A chain of processes nobody designed is a modeling question, not
   an accident to keep.
+- **DDD-J5** Identify the context that can make the decision.
+- **DDD-J6** Distinguish commitments, evidence and interpretations.
+- **DDD-J7** Preserve earlier targets and check current authority.
+- **DDD-J8** Specify what can safely repeat at each failure boundary.
 
 ## How to work
 

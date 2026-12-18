@@ -216,6 +216,18 @@ their `Application\IntegrationListeners` service namespace. Its only policy is
   [modeling rules](../../../docs/modeling-rules.md) before adapting old
   examples. Never infer a current API from a historical plan.
 
+## Before approving a write path
+
+- Can another writer bypass the invariant?
+- Does the producer decide a downstream consumer's policy?
+- Could competing requests both succeed?
+- Could replay repeat an irreversible operation?
+- Would reloading current state lose a target needed for reversal?
+- Is a provider report being treated as an authoritative decision?
+
+For a risk that applies, use [consistency and recovery](../../../docs/consistency-and-recovery.md)
+to choose a failure test.
+
 ## Finish checklist
 
 - Confirm the installed version, host and actual middleware.

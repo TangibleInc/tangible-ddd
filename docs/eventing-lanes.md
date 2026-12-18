@@ -5,6 +5,32 @@ an event may be raised, and the fences that keep each lane honest.
 
 One rule generates everything else: **raise it on whom it happened to.**
 
+## When a license expires
+
+Keep the invariant explicit in the transition. Record a domain event when
+a local participant needs to react or the occurrence must be announced.
+For a synchronous reaction that must abort the decision, prove both writes
+share a transaction. Omit an event when a direct decision suffices.
+
+For independent consumers, publish a stable integration event in the
+producer's language. Consider a license that granted course C.
+
+1. Licensing records expiry on the license. Its repository persists and
+   collects the change. The event announces `LicenseExpired` with stable
+   identifiers, including enough information to recover earlier targets.
+2. Entitlements translates that event into `ReevaluateUserEntitlements`.
+   Its handler checks current grants. A second valid membership keeps C
+   available. Expiry alone cannot authorize removing access.
+3. Only a changed requirement produces `CourseAccessRequirementChanged`.
+   Learning integration translates it into `ReconcileLearnerAccess` and
+   checks the latest requirement before applying a change.
+
+A retired course can still need cleanup. Preserve the target history and
+[reconcile against current authority](consistency-and-recovery.md#reconciliation-and-historical-scope).
+When replacing a legacy producer, test a previously queued payload, retain
+its action and wire fields or provide a compatible reader, and switch the
+raise site once. Test old and new deliveries arriving out of order.
+
 ## Review new call sites
 
 Use `IntegrationConformance::handler_raised_events($src_dir, $reviewed)`

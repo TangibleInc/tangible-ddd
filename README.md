@@ -342,6 +342,7 @@ every red step.
 - [Consumer design interview](docs/consumer-design-interview.md)
 - [Consumer modules](docs/consumer-modules.md)
 - [Modeling rules](docs/modeling-rules.md)
+- [Consistency and recovery](docs/consistency-and-recovery.md)
 - [Release and migration ledger](docs/migration-0.2-to-0.3.md)
 - [Extraction contract register](docs/extraction/contract-register.md)
 - [Canonical agent skill](.claude/skills/tangible-ddd/SKILL.md)

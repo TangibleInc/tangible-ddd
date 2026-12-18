@@ -104,9 +104,14 @@ A repository interface lives in the Domain layer and its signatures use only
 domain types, scalars, and framework domain types. Its implementation lives in
 Infra.
 
+State the consistency a decision requires. Infra implements lock acquisition,
+ordering, refresh, mapping and conditional writes. A repository persisting
+an event-recording root also satisfies DDD-E1. A direct read projection
+need not load an aggregate.
+
 - **Why:** an interface that names a persistence type makes the domain depend
   on how it is stored, which DDD-L1 exists to prevent.
-- **Enforced by:** Phan (planned).
+- **Enforced by:** Review and repository tests for consistency. Phan checks for type dependencies are planned.
 
 ### DDD-L4: The application layer does not depend on adapters
 
@@ -202,6 +207,12 @@ returns a domain object, and no later domain step depends on its result.
 A command whose aggregate writes and integration events must commit together
 implements `ITransactionalCommand` with the stock wpdb or portable transaction middleware.
 
+For a contested invariant identify every writer, including imports and
+workers. Specify the constraint, conditional write or lock that prevents
+two simultaneous acceptances. Check the connection, ordering and lifetime
+through commit. Test competing writers at the point of contention.
+See [consistency and recovery](consistency-and-recovery.md).
+
 - **Why:** being on the command bus does not open a transaction. Without the
   marker, the aggregate can commit while its outbox record does not, or the
   other way round.
@@ -285,6 +296,16 @@ class references. An aggregate with recorded touches that is renamed overrides
   from the source event, so touches on the wrong class never reach the
   Biography.
 - **Enforced by:** Conformance: `IntegrationConformance`.
+
+### DDD-E6: The receiving context owns its response
+
+Publish a change the producer has authority to assert. Each independent
+receiver translates the integration event into its own intent (DDD-M3).
+Keep policy and retry decisions with the receiver. Preserve pending
+deliveries when migrating producers. See [eventing lanes](eventing-lanes.md).
+
+- **Why** — A license can expire while a second grant still permits access.
+- **Enforced by** — Review and receiver tests with overlapping grants.
 
 ## Naming
 
@@ -405,6 +426,44 @@ across consumer boundaries is normally fine; depth accumulating inside one
 consumer usually means one `LongProcess` is doing what one process should.
 
 - **Enforced by:** Review.
+
+### DDD-J5: Identify the decision owner
+
+For a new or disputed boundary name the bounded context, its invariant,
+the upstream information it accepts and who may change the decision.
+Check what happens if a downstream system is unavailable.
+
+- **Why** — Two contexts can share storage yet have different authority.
+- **Enforced by** — Review of callers and competing writers.
+
+### DDD-J6: Preserve the basis for consequential decisions
+
+Distinguish a commitment, reported evidence and a revisable interpretation.
+Keep source and time where material. Specify how stale, ambiguous or
+contradictory evidence can change a decision. Choose storage to suit the
+domain.
+
+- **Why** — Receiving a notification proves receipt. Its claims can be stale.
+- **Enforced by** — Review and tests with conflicting evidence.
+
+### DDD-J7: Preserve historical scope and check current authority
+
+Retain or recover the targets of earlier work when reversal is possible.
+Recheck eligibility for a new action at delivery. Preserve the original
+occurrence when recording history.
+
+- **Why** — Today's policy may omit a resource that still needs cleanup.
+- **Enforced by** — Review and tests for removed targets and later grants.
+
+### DDD-J8: Establish retry safety at each failure boundary
+
+For each retry identify the owner, work identity, proof of prior completion,
+safe part to repeat and stop condition. Distinguish database rollback,
+command replay, event redelivery and unknown external outcomes. Use the
+[recovery guide](consistency-and-recovery.md) to choose failure tests.
+
+- **Why** — Rolling back a local write cannot undo a remote operation.
+- **Enforced by** — Review and failure tests at the applicable boundaries.
 
 ## Consumer overlays
 

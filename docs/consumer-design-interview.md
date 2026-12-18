@@ -110,6 +110,22 @@ For external evidence distinguish what we committed, what a provider
 reported and what we currently believe. Storing a notification proves
 receipt. Deciding readiness requires an authority and freshness rule.
 
+### Questions for a disputed boundary
+
+Use only the questions that can change the design. Reuse existing answers.
+
+- **Authority.** Who can assert the change? Who interprets it? Which decision
+  stands when two systems disagree?
+- **Provenance.** What did we commit? What were we told, by whom and when?
+  What do we currently believe? What would invalidate that interpretation?
+- **Concurrency.** Which other writer can accept the same claim? What protects
+  first creation when the row is absent? When can the next writer safely act?
+- **Recovery.** What survives rollback? What if the provider succeeded before
+  local storage failed? Which earlier targets must we remember for reversal?
+
+Choose a failure case from [consistency and recovery](consistency-and-recovery.md)
+and identify the assertion that would expose a wrong answer.
+
 ## Locate authority and invariants
 
 Establish where the decision is allowed to happen:

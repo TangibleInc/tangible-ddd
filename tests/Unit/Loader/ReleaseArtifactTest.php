@@ -48,6 +48,7 @@ class ReleaseArtifactTest extends TestCase
             'loader', 'loader/tangible-ddd-0_9_4.php', 'loader/winner-autoloader.php',
             'loader/load-diagnostics.php', 'compat', 'compat/aliases.php',
             'docs/consumer-design-interview.md',
+            'docs/consistency-and-recovery.md',
             'docs/eventing-lanes.md',
             'docs/consumer-modules.md',
             'docs/wiring-a-consumer.md',

@@ -12,6 +12,7 @@ final class DocumentationCurrentnessTest extends TestCase {
     'AGENTS.md',
     'GLOSSARY.md',
     'docs/adr/README.md',
+    'docs/consistency-and-recovery.md',
     'docs/eventing-lanes.md',
     'examples/symfony/README.md',
     'docs/README.md',
@@ -31,6 +32,7 @@ final class DocumentationCurrentnessTest extends TestCase {
    */
   private const SHIPPED_TO_CONSUMERS = [
     'docs/consumer-design-interview.md',
+    'docs/consistency-and-recovery.md',
     'docs/eventing-lanes.md',
     'docs/consumer-modules.md',
     'docs/wiring-a-consumer.md',
@@ -49,6 +51,7 @@ final class DocumentationCurrentnessTest extends TestCase {
   ];
 
   private const TRANSACTION_GUIDES = [
+    'docs/consistency-and-recovery.md',
     'README.md',
     'docs/wiring-a-consumer.md',
     'docs/consumer-design-interview.md',
