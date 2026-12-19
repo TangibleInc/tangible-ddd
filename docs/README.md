@@ -62,6 +62,7 @@ Three places explain *why*, and each kind of reason has one home:
 
 | Document | Scope |
 | --- | --- |
+| [Business causation in DDDash](dashboard/business-causation.md) | Trace and Biography, process resumption, ambiguous parents, and a proposed conformance experiment |
 | [Outbox transport payload strategies](outbox-transport-payload-strategies.md) | Possible transport optimization; explicitly not a current change |
 | [Multi-item behaviour topology](topology/multi-item-behaviour-topology.md) | Topology exploration rather than a shipped contract |
 
