@@ -13,7 +13,7 @@ use TangibleDDD\Symfony\Persistence\PoolerPolicy;
 
 /**
  * The worker side of D14: `LISTEN ddd_relay_<prefix>` on a DIRECT connection
- * and wait for a notification with PDO's pgsqlGetNotify(timeout), so an idle
+ * and wait for a notification with a timeout, so an idle
  * `ddd:relay` reacts to a commit at once instead of on its next poll.
  *
  * - listen() is idempotent and is also done by the first wait().
@@ -91,18 +91,22 @@ final class PostgresListenWaiter implements IRelayWaiter {
       $this->sleep($seconds);
       return false;
     }
-    if (!$pdo instanceof \PDO || !method_exists($pdo, 'pgsqlGetNotify')) {
+    if ($pdo instanceof \Pdo\Pgsql) {
+      $getNotify = $pdo->getNotify(...);
+    } elseif ($pdo instanceof \PDO && method_exists($pdo, 'pgsqlGetNotify')) {
+      $getNotify = $pdo->pgsqlGetNotify(...);
+    } else {
       $this->degrade('the native connection is not a pdo_pgsql PDO');
       $this->sleep($seconds);
       return false;
     }
 
-    $first = $pdo->pgsqlGetNotify(\PDO::FETCH_ASSOC, (int) round($seconds * 1000));
+    $first = $getNotify(\PDO::FETCH_ASSOC, (int) round($seconds * 1000));
     if ($first === false) {
       return false;
     }
     $this->record($first);
-    while (($more = $pdo->pgsqlGetNotify(\PDO::FETCH_ASSOC, 0)) !== false) {
+    while (($more = $getNotify(\PDO::FETCH_ASSOC, 0)) !== false) {
       $this->record($more);
     }
     return true;
