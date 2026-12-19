@@ -15,6 +15,10 @@ the business decisions and their consequences, we should still be able to
 give the same account of who did what, what changed, and why the process
 continued. We should also be able to explain where the 47 minutes went.
 
+See [A grammar of business causation](causal-model.md) for the abstract
+model and [Durable reconciliation](durable-reconciliation.md) for an
+obligation that can outlive a successful correction.
+
 ## One process, two reasons to look back
 
 Consider this illustrative LMS, Quiz and Cred interaction. The second command
