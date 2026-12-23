@@ -206,7 +206,7 @@ final class WpProcessAdaptersTest extends TestCase {
     $config = new FakeDDDConfig();
     self::assertInstanceOf(WpRepositoryProcessStore::class, HostDefaults::for(IProcessStore::class, $config, new FakeProcessRepository()));
     self::assertInstanceOf(ActionSchedulerWakeupScheduler::class, HostDefaults::for(IWakeupScheduler::class, $config));
-    self::assertInstanceOf(\TangibleDDD\WordPress\Adapter\TouchesFactObserver::class, HostDefaults::for(\TangibleDDD\Runtime\IFactObserver::class, $config));
+    self::assertInstanceOf(\TangibleDDD\WordPress\Adapter\QueueStartingFactObserver::class, HostDefaults::for(\TangibleDDD\Runtime\IFactObserver::class, $config));
     self::assertInstanceOf(\TangibleDDD\WordPress\Adapter\WpdbOutboxAdministration::class, HostDefaults::for(\TangibleDDD\Runtime\Outbox\IOutboxAdministration::class, new \TangibleDDD\Runtime\ConsumerPrefix('ghost')));
   }
 }
