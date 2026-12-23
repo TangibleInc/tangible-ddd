@@ -1,6 +1,6 @@
 # Designing a consumer with Tangible DDD
 
-> **Status: CURRENT FOR 0.6.2.** This is a dialogue guide for modeling a
+> **Status: CURRENT.** This is a dialogue guide for modeling a
 > consumer change before implementation. Verify the installed framework and
 > consumer wiring before turning the resulting model into code.
 
@@ -21,8 +21,7 @@ owner can decide.
 
 Before asking a modeling question:
 
-1. Verify the consumer's installed `tangible/ddd` version and its active
-   container build.
+1. Verify the installed package or source pin and active container build.
 2. Trace the current entry point, writes, domain events, integration events,
    database connections, and subscribers.
 3. Separate observed facts from assumptions and product decisions.
@@ -82,6 +81,51 @@ and `save_post` callback may all be adapters for the same intention. Modeling
 the adapter instead of the intention creates duplicate commands and lets the
 business rule drift between entry points.
 
+## Map the bounded contexts
+
+For a crossing, identify the upstream authority, the contract it can
+truthfully publish, the downstream decision and what happens during an
+outage. Two contexts can share a process and database. A route or slice
+directory alone tells you little about authority.
+
+For example, Teams can say a member joined. Connections decides where keys
+belong. Teams consumes the invitation and commits membership, grants and
+the outbox entry together. Connections translates the integration event
+into a reconciliation command. On delayed delivery that command checks
+current grants and previous placements, including removals. A second page
+is Connections' continuation. Publishing another membership change for
+page two would invent history. See [event ownership](eventing-lanes.md).
+
+Try removing the SSH consumer and adding a reporting consumer. Would either
+change require editing Team persistence? Would a stale delivery after
+revocation restore access? Preserve existing wire identities and queued
+payloads when moving the producer.
+
+In the source checkout run `vendor/bin/phpunit --filter MembershipDeliveryTest`
+with PDO SQLite. The fixture uses the real repository and middleware with
+small local outbox and placement tables. It demonstrates atomic rollback
+and stale delivery. Test concurrency and relay behavior on the target host.
+
+For external evidence distinguish what we committed, what a provider
+reported and what we currently believe. Storing a notification proves
+receipt. Deciding readiness requires an authority and freshness rule.
+
+### Questions for a disputed boundary
+
+Use only the questions that can change the design. Reuse existing answers.
+
+- **Authority.** Who can assert the change? Who interprets it? Which decision
+  stands when two systems disagree?
+- **Provenance.** What did we commit? What were we told, by whom and when?
+  What do we currently believe? What would invalidate that interpretation?
+- **Concurrency.** Which other writer can accept the same claim? What protects
+  first creation when the row is absent? When can the next writer safely act?
+- **Recovery.** What survives rollback? What if the provider succeeded before
+  local storage failed? Which earlier targets must we remember for reversal?
+
+Choose a failure case from [consistency and recovery](consistency-and-recovery.md)
+and identify the assertion that would expose a wrong answer.
+
 ## Locate authority and invariants
 
 Establish where the decision is allowed to happen:
@@ -103,7 +147,10 @@ one aggregate, often involving repositories or several domain concepts. It is
 normally invoked from a command handler and participates in that command's unit
 of work. It is not a new write door.
 
-A handler may coordinate loading, invoking the authority, and persisting. Do
+A handler can decide the parts specific to its intent, load state, invoke
+the authority and persist. When another intent needs the same business
+operation, share that operation with its owner. Several repository calls
+alone do not warrant a service. Do
 not move that procedure into a domain service merely to make the handler short.
 
 **Why this changes the design:** without explicit authority, two handlers can
@@ -263,6 +310,12 @@ lifecycles. Waiting routes must be declared and compiled for production.
 progress, but they preserve different knowledge. Confusing them either freezes
 configurable policy into code or turns a named business lifecycle into a bag of
 generic behaviour settings.
+
+Name steps for domain actions such as `grant_entitlement`. Keep the
+subscription change and its reversal legible together. Use `#[Compensates]`
+for undo, `#[RetryStep]` for retry, and await timeouts for expiry. For a
+routine, verify selection in `get_workflows()`, deterministic generation,
+execution in `execute_one()` and continuation in `reschedule()`.
 
 ## Design retry and idempotency
 

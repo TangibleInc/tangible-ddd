@@ -300,7 +300,7 @@ tables idempotently, but it does not record the schema version.
 The outbox, process and command-audit features switch on from the installed
 schema version (the autoloaded `<prefix>_ddd_schema_version` option), not by
 probing tables, so they cost no query per request
-([ADR 0020](adr/0020-feature-gates-read-the-schema-version.md)). Two
+([ADR 0020](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/adr/0020-feature-gates-read-the-schema-version.md)). Two
 consequences:
 
 - A test suite that creates the tables with `install_tables()` sees those
@@ -373,5 +373,5 @@ be compatible with the winner.
 - Dispatching a command from a command or synchronous domain-event handler.
 - Calling `boot()` for a sidecar that should be a consumer module.
 
-See the [documentation map](README.md) for historical design records and the
-[release ledger](migration-0.2-to-0.3.md) for version-specific migration work.
+See the [documentation map](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/README.md) for historical design records and the
+[release ledger](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/migration-0.2-to-0.3.md) for version-specific migration work.

@@ -1,9 +1,51 @@
 # Eventing lanes
 
-**Status: CURRENT** (0.6.x, eventing hardening batch). The doctrine for where
+**Status: CURRENT**. The doctrine for where
 an event may be raised, and the fences that keep each lane honest.
 
 One rule generates everything else: **raise it on whom it happened to.**
+
+## When a license expires
+
+Keep the invariant explicit in the transition. Record a domain event when
+a local participant needs to react or the occurrence must be announced.
+For a synchronous reaction that must abort the decision, prove both writes
+share a transaction. Omit an event when a direct decision suffices.
+
+For independent consumers, publish a stable integration event in the
+producer's language. Consider a license that granted course C.
+
+1. Licensing records expiry on the license. Its repository persists and
+   collects the change. The event announces `LicenseExpired` with stable
+   identifiers, including enough information to recover earlier targets.
+2. Entitlements translates that event into `ReevaluateUserEntitlements`.
+   Its handler checks current grants. A second valid membership keeps C
+   available. Expiry alone cannot authorize removing access.
+3. Only a changed requirement produces `CourseAccessRequirementChanged`.
+   Learning integration translates it into `ReconcileLearnerAccess` and
+   checks the latest requirement before applying a change.
+
+A retired course can still need cleanup. Preserve the target history and
+[reconcile against current authority](consistency-and-recovery.md#reconciliation-and-historical-scope).
+When replacing a legacy producer, test a previously queued payload, retain
+its action and wire fields or provide a compatible reader, and switch the
+raise site once. Test old and new deliveries arriving out of order.
+
+## Review new call sites
+
+Use `IntegrationConformance::handler_raised_events($src_dir, $reviewed)`
+for coordinator raises in command and handler directories, including
+vertical slices. It also checks files naming `SelfHandlingCommand` or
+`RaisesEvents`. The expanded scope can reveal previously missed calls
+when upgrading. Review each before changing the allowlist.
+
+Run `IntegrationConformance::direct_event_calls($src_dir, $reviewed_direct)`
+separately. It inventories literal `->publish(` and `->record(` calls in
+files naming `IIntegrationEventBus` and `EventsUnitOfWork` respectively.
+These are text searches. Comments and unrelated receivers can match.
+Indirect calls, different formatting and inherited dependencies can escape.
+Keep an explanation beside each reviewed exception and recheck additions
+inside allowlisted classes. Neither check proves ownership.
 
 ## The three raising lanes
 
