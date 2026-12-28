@@ -865,7 +865,7 @@ arrives on the next request, through the existing migration trigger.
 
 - **`AttributedWorkflowHandler`, `#[Honours]`, `#[Behaviour]`, `Saga` and
   `BehaviourContract`** are new and opt-in
-  ([ADR 0023](adr/0023-a-handler-declares-the-behaviours-it-executes.md),
+  ([ADR 0024](adr/0024-a-handler-declares-the-behaviours-it-executes.md),
   [declared behaviours](declared-behaviours.md)).
 - **`WorkflowHandler` gains a protected `validate_workflow(BehaviourWorkflow
   $workflow): void`** that does nothing by default.

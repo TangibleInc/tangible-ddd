@@ -6,7 +6,7 @@ A `WorkflowHandler` executes whatever behaviour configs a run holds. This page
 shows how a handler says which ones it executes, how a test proves it has a
 method for each, and how a multi-phase behaviour names its phases. The
 decision and its limits are in
-[ADR 0023](adr/0023-a-handler-declares-the-behaviours-it-executes.md).
+[ADR 0024](adr/0024-a-handler-declares-the-behaviours-it-executes.md).
 
 ## Declare and execute
 
