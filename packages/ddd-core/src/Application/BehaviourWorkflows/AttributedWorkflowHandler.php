@@ -8,6 +8,7 @@ use TangibleDDD\Domain\BehaviourWorkflow;
 use TangibleDDD\Domain\Exceptions\InvariantException;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
+use TangibleDDD\Domain\ValueObjects\Behaviours\IPlannedSagaBehaviour;
 use TangibleDDD\Domain\ValueObjects\Behaviours\ISagaBehaviour;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItem;
 
@@ -47,6 +48,9 @@ abstract class AttributedWorkflowHandler extends WorkflowHandler {
     $contract = $this->contract();
     $contract->assert_registered();
 
+    if( $workflow->get_current_idx() < 0 ) {
+      throw new InvariantException('Negative workflow behaviour index');
+    }
     $remaining = array_slice($workflow->get_behaviour_configs(), $workflow->get_current_idx());
     if( $remaining === [] ) {
       throw new InvariantException(sprintf('Workflow %s has no behaviour to execute', $workflow->get_id() ?? '(new)'));
@@ -58,6 +62,15 @@ abstract class AttributedWorkflowHandler extends WorkflowHandler {
           '%s does not execute behaviour "%s" (%s), found in workflow %s',
           static::class, $type, $config::class, $workflow->get_id() ?? '(new)'
         ));
+      }
+      if( $config instanceof IPlannedSagaBehaviour ) {
+        $names = $config->saga_plan()->names;
+        if( !in_array($names, $contract->plans[$config::class], true) ) {
+          throw new InvariantException(sprintf('Unsupported Saga plan for "%s" in workflow %s', $type, $workflow->get_id() ?? '(new)'));
+        }
+        if( count($names) !== $config->no_phases() ) {
+          throw new \TangibleDDD\IncorrectUsage("Phase count disagrees with the saved plan for $type");
+        }
       }
     }
 

@@ -17,6 +17,9 @@ A project points its own `AGENTS.md` (or `CLAUDE.md`) at this file inside its
 installed package, so the guidance always matches the framework version the
 project has locked. See [Pointing a project at this file](#pointing-a-project-at-this-file).
 
+For configurable work, read [declared behaviours](declared-behaviours.md)
+before changing the order of phases or the decoder for an existing run.
+
 ## Before you change anything
 
 1. **Find the installed version.** Run `composer show tangible/ddd` in the

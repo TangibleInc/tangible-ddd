@@ -29,7 +29,7 @@ version="$(git show "$REF:tangible-ddd.php" 2>/dev/null \
 slug="${version//./_}"
 
 # Only the consumer skill and its guides ship.
-leaks="$(printf '%s\n' "$LIST" | grep -E '^(tests|docs|tools|examples|\.github|\.claude)/|^packages/(ddd-symfony|ddd-conformance)/|^packages/[^/]+/tests/' | grep -v '/$' | grep -v -x -E 'docs/(agents|modeling-rules|consumer-design-interview|eventing-lanes|consistency-and-recovery|consumer-modules|wiring-a-consumer|intents)\.md|\.claude/skills/tangible-ddd/SKILL\.md' || true)"
+leaks="$(printf '%s\n' "$LIST" | grep -E '^(tests|docs|tools|examples|\.github|\.claude)/|^packages/(ddd-symfony|ddd-conformance)/|^packages/[^/]+/tests/' | grep -v '/$' | grep -v -x -E 'docs/(agents|modeling-rules|consumer-design-interview|eventing-lanes|consistency-and-recovery|consumer-modules|wiring-a-consumer|declared-behaviours|intents)\.md|\.claude/skills/tangible-ddd/SKILL\.md' || true)"
 if [ -n "$leaks" ]; then
   while IFS= read -r path; do
     echo "FAIL shipped: $path"
@@ -59,6 +59,7 @@ required=(
   docs/eventing-lanes.md
   docs/consumer-modules.md
   docs/wiring-a-consumer.md
+  docs/declared-behaviours.md
   docs/intents.md
   docs/modeling-rules.md
   .claude/skills/tangible-ddd/SKILL.md

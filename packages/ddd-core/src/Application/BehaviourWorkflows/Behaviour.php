@@ -16,4 +16,8 @@ namespace TangibleDDD\Application\BehaviourWorkflows;
  * repeat the attribute.
  */
 #[\Attribute(\Attribute::TARGET_METHOD)]
-final readonly class Behaviour {}
+final readonly class Behaviour {
+
+  /** @param list<list<string>> $plans All supported orders, including retained historical ones. */
+  public function __construct(public array $plans = []) {}
+}

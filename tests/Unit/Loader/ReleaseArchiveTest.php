@@ -127,6 +127,7 @@ final class ReleaseArchiveTest extends TestCase
             'docs/eventing-lanes.md' => "x\n",
             'docs/consumer-modules.md' => "x\n",
             'docs/wiring-a-consumer.md' => "x\n",
+            'docs/declared-behaviours.md' => "x\n",
             'docs/intents.md' => "x\n",
             'docs/agents.md' => "x\n",
             'docs/modeling-rules.md' => "x\n",

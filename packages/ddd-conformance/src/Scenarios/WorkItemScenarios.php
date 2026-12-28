@@ -122,6 +122,7 @@ abstract class WorkItemScenarios extends ConformanceTestCase {
     $waiting = $host->workflows()->get_by_id($id);
     self::assertSame(['ask:Crème "brûlée"', 'wait:email,first_name'], DeclaredReport::$trace);
     self::assertEquals([$config->message, $config->fields], [$waiting->get_current()->message, $waiting->get_current()->fields]);
+    self::assertSame(ReportConfig::PHASES, $waiting->get_current()->saga_plan()->names);
     self::assertSame([0, 2], [$waiting->get_current_idx(), $waiting->get_current_phase()]);
 
     // 2. A dispatch that is not the answer changes nothing; the answer resends once.
