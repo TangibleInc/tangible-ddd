@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted (owner ruling)
 ---
 
 # Preserve a Saga's phase order across deployments
