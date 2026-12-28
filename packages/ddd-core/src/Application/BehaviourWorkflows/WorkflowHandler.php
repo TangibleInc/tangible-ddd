@@ -84,6 +84,10 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
       return $this->result;
     }
 
+    foreach( $workflows as $wf ) {
+      $this->validate_workflow($wf);
+    }
+
     $first = array_shift($workflows);
     $this->handle_workflow($first);
 
@@ -140,7 +144,19 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
 
   protected function no_workflows(): void {}
 
+  /**
+   * Refuse a run this handler cannot execute, by throwing. Nothing by default.
+   *
+   * Called for every run get_workflows() returned before any of them starts,
+   * at the start of handle_workflow(), and before a fact-started run is
+   * saved. An exception here reaches the caller and leaves the run as it was
+   * stored; it does not mark it failed. A consumer that saves a run or
+   * releases its waiting items itself calls this first.
+   */
+  protected function validate_workflow(BehaviourWorkflow $workflow): void {}
+
   protected function handle_workflow(BehaviourWorkflow $workflow): void {
+    $this->validate_workflow($workflow);
     $this->current_workflow = $workflow;
     $reschedule = false;
 

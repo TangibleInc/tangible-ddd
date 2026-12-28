@@ -66,6 +66,19 @@ _Avoid_: spawn
 A durable fan-in await on a set of expected integration events, with a required wall-clock timeout.
 _Avoid_: Gatherable
 
+## Behaviour workflows
+
+**Vocabulary**:
+The finite set of behaviours one workflow handler promises to execute, as a list of stored type and config class; the handler names it with `#[Honours]`.
+_Avoid_: registry (the process-wide type map every vocabulary is registered into), plan
+
+**Behaviour contract**:
+A handler's vocabulary matched to the methods that execute it, checked by `BehaviourContract::compile()` without building the handler.
+
+**Saga**:
+The ordered phases of one multi-phase behaviour inside a run. The run stores the phase number, so the order is part of the stored data.
+_Avoid_: using it for a Long-running process
+
 ## Outbox
 
 **Hold**:

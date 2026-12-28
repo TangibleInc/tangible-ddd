@@ -68,6 +68,8 @@ Wave 5 (TXP process-kernel demands AW1, AW2, E2, W4 and sf multi-consumer; [wave
 | `WorkItemScenarios` | `workflow.item-deterministic-id` (W4) | WorkItemHost | mem, pdo, wp, sf |
 | `CrossConsumerScenarios` | `delivery.cross-consumer-once` (multi-consumer) | CrossConsumerHost | sf |
 
+`WorkItemScenarios` also has two scenarios without a catalogue id, which run an `AttributedWorkflowHandler` (`Fixtures\Workflow\DeclaredReport`) over the same two stores: a saga that waits and is resumed by another handler instance, and a stored run the handler refuses.
+
 On mem, the AW2 cases run on `new MemHostFixture(parks_facts: true)` (`InMemoryParkingScheduler`); `MemParkingLockScenariosTest` runs the lock cases on it too, and `MemLockScenariosTest` keeps the wave-3 branch.
 
 A case also contains ids that are `-` on some host (e.g. `lock.namespace` on wp): that host overrides the method (same `#[Group]`) with `skip_for()` naming the register cell.
