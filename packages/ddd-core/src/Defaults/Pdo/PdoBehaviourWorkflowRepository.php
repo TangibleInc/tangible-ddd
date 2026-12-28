@@ -10,9 +10,9 @@ use TangibleDDD\Defaults\Pdo\Internal\Utc;
 use TangibleDDD\Domain\BehaviourWorkflow;
 use TangibleDDD\Domain\Repositories\IBehaviourWorkflowRepository;
 use TangibleDDD\Domain\Shared\Aggregate;
-use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
 use TangibleDDD\Infra\Persistence\Shared\PersistsAggregatesRepository;
+use TangibleDDD\Infra\Persistence\Shared\WorkflowJson;
 use TangibleDDD\Runtime\IClock;
 use TangibleDDD\Runtime\PrefixedTableNames;
 use TangibleDDD\Runtime\SystemClock;
@@ -75,7 +75,7 @@ final class PdoBehaviourWorkflowRepository extends PersistsAggregatesRepository 
       'ref_id' => $aggregate->get_ref_id(),
       'ref_type' => $aggregate->get_ref_type(),
       'root_workflow_id' => $aggregate->get_root_workflow_id(),
-      'behaviour_configs' => BaseBehaviourConfig::array_to_json($aggregate->get_behaviour_configs(), true),
+      'behaviour_configs' => WorkflowJson::encode_configs($aggregate->get_behaviour_configs()),
       'behaviour_results' => BehaviourExecutionResult::array_to_json($aggregate->get_behaviour_results(), true),
       'current_idx' => $aggregate->get_current_idx(),
       'current_phase' => $aggregate->get_current_phase(),
@@ -148,15 +148,12 @@ final class PdoBehaviourWorkflowRepository extends PersistsAggregatesRepository 
    * @param array<string, mixed> $meta
    */
   private function fromRow(array $row, array $meta): BehaviourWorkflow {
-    $configs = json_decode((string) $row['behaviour_configs']);
-    $results = json_decode((string) $row['behaviour_results']);
-
     return new BehaviourWorkflow(
       id: (int) $row['id'],
       ref_id: (int) $row['ref_id'],
       ref_type: (string) $row['ref_type'],
-      behaviour_configs: BaseBehaviourConfig::array_from_json(is_array($configs) ? $configs : [], false),
-      behaviour_results: BehaviourExecutionResult::array_from_json(is_array($results) ? $results : [], false),
+      behaviour_configs: WorkflowJson::configs((int) $row['id'], (string) $row['behaviour_configs']),
+      behaviour_results: WorkflowJson::results((int) $row['id'], (string) $row['behaviour_results']),
       current_idx: (int) $row['current_idx'],
       current_phase: (int) $row['current_phase'],
       is_complete: (bool) $row['is_complete'],

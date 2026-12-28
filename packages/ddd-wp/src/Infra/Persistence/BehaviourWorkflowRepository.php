@@ -7,10 +7,10 @@ use TangibleDDD\Application\Events\EventsUnitOfWork;
 use TangibleDDD\Domain\BehaviourWorkflow;
 use TangibleDDD\Domain\Repositories\IBehaviourWorkflowRepository;
 use TangibleDDD\Domain\Shared\Aggregate;
-use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Infra\Persistence\Shared\PersistsAggregatesRepository;
+use TangibleDDD\Infra\Persistence\Shared\WorkflowJson;
 
 /**
  * WPDB implementation for behaviour workflows.
@@ -107,7 +107,7 @@ final class BehaviourWorkflowRepository extends PersistsAggregatesRepository imp
       'ref_id' => $aggregate->get_ref_id(),
       'ref_type' => $aggregate->get_ref_type(),
       'root_workflow_id' => $aggregate->get_root_workflow_id(),
-      'behaviour_configs' => BaseBehaviourConfig::array_to_json($aggregate->get_behaviour_configs(), true),
+      'behaviour_configs' => WorkflowJson::encode_configs($aggregate->get_behaviour_configs()),
       'behaviour_results' => BehaviourExecutionResult::array_to_json($aggregate->get_behaviour_results(), true),
       'current_idx' => $aggregate->get_current_idx(),
       'current_phase' => $aggregate->get_current_phase(),
@@ -202,9 +202,6 @@ final class BehaviourWorkflowRepository extends PersistsAggregatesRepository imp
    *   legacy JSON column. (Post-v7 saves always have rows or genuinely-empty meta.)
    */
   private function workflow_from_row(object $row, ?array $meta = null): BehaviourWorkflow {
-    $configs_json = json_decode($row->behaviour_configs);
-    $results_json = json_decode($row->behaviour_results);
-
     if ($meta === null) {
       $meta = $row->meta ? (json_decode($row->meta, true) ?: []) : [];
     }
@@ -213,8 +210,8 @@ final class BehaviourWorkflowRepository extends PersistsAggregatesRepository imp
       id: (int) $row->id,
       ref_id: (int) $row->ref_id,
       ref_type: (string) $row->ref_type,
-      behaviour_configs: BaseBehaviourConfig::array_from_json(is_array($configs_json) ? $configs_json : [], false),
-      behaviour_results: BehaviourExecutionResult::array_from_json(is_array($results_json) ? $results_json : [], false),
+      behaviour_configs: WorkflowJson::configs((int) $row->id, (string) $row->behaviour_configs),
+      behaviour_results: WorkflowJson::results((int) $row->id, (string) $row->behaviour_results),
       current_idx: (int) $row->current_idx,
       current_phase: (int) $row->current_phase,
       is_complete: (bool) $row->is_complete,

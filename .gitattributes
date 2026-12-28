@@ -15,6 +15,7 @@
 /docs/eventing-lanes.md              !export-ignore
 /docs/consumer-modules.md            !export-ignore
 /docs/wiring-a-consumer.md           !export-ignore
+/docs/declared-behaviours.md         !export-ignore
 /docs/intents.md                     !export-ignore
 /docs/agents.md             !export-ignore
 /docs/modeling-rules.md     !export-ignore

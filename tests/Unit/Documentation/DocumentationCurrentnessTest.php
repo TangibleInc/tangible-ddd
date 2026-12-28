@@ -31,6 +31,7 @@ final class DocumentationCurrentnessTest extends TestCase {
    * the Composer download must keep them.
    */
   private const SHIPPED_TO_CONSUMERS = [
+    'docs/declared-behaviours.md',
     'docs/consumer-design-interview.md',
     'docs/consistency-and-recovery.md',
     'docs/eventing-lanes.md',

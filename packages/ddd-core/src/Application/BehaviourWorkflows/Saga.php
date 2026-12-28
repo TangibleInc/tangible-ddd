@@ -6,6 +6,7 @@ namespace TangibleDDD\Application\BehaviourWorkflows;
 
 use TangibleDDD\Domain\Exceptions\InvariantException;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
+use TangibleDDD\Domain\ValueObjects\Behaviours\IPlannedSagaBehaviour;
 use TangibleDDD\Domain\ValueObjects\Behaviours\ISagaBehaviour;
 use TangibleDDD\IncorrectUsage;
 
@@ -21,13 +22,21 @@ use TangibleDDD\IncorrectUsage;
  */
 final readonly class Saga {
 
-  /** @param list<\Closure(): BehaviourExecutionResult> $phases */
+  /** @param array<int|string, \Closure(): BehaviourExecutionResult> $phases */
   private function __construct(private array $phases) {}
 
   /** @param \Closure(): BehaviourExecutionResult ...$phases */
   public static function sequence(\Closure ...$phases): self {
     if( $phases === [] || !array_is_list($phases) ) {
       throw new IncorrectUsage('Saga::sequence() takes one or more phases, in order and without names');
+    }
+    return new self($phases);
+  }
+
+  /** @param \Closure(): BehaviourExecutionResult ...$phases Bind stable identifiers to the current implementation. */
+  public static function named(\Closure ...$phases): self {
+    if( !$phases || array_filter(array_keys($phases), 'is_int') ) {
+      throw new IncorrectUsage('Saga::named() requires named phases');
     }
     return new self($phases);
   }
@@ -40,13 +49,22 @@ final readonly class Saga {
    * @throws InvariantException when the stored phase is outside the sequence
    */
   public function current(ISagaBehaviour $config, int $phase): BehaviourExecutionResult {
-    $count = count($this->phases);
+    $steps = $this->phases;
+    if( $config instanceof IPlannedSagaBehaviour ) {
+      $steps = [];
+      foreach( $config->saga_plan()->names as $name ) {
+        $steps[] = $this->phases[$name] ?? throw new IncorrectUsage("Missing implementation for Saga phase $name");
+      }
+    } elseif( !array_is_list($steps) ) {
+      throw new IncorrectUsage('Saga::named() requires a planned config');
+    }
+    $count = count($steps);
     if( $count !== $config->no_phases() ) {
       throw new IncorrectUsage(sprintf('The saga for %s has %d phases, no_phases() says %d', $config::class, $count, $config->no_phases()));
     }
     if( $phase < 1 || $phase > $count ) {
       throw new InvariantException(sprintf('%s has no phase %d', $config::class, $phase));
     }
-    return $this->phases[$phase - 1]();
+    return $steps[$phase - 1]();
   }
 }

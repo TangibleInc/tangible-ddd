@@ -79,6 +79,9 @@ A handler's vocabulary matched to the methods that execute it, checked by `Behav
 The ordered phases of one multi-phase behaviour inside a run. The run stores the phase number, so the order is part of the stored data.
 _Avoid_: using it for a Long-running process
 
+**Saga plan**:
+The saved order of stable phase identifiers for one configured occurrence in a run. A planned behaviour resolves the run's phase number against this order and supplies current code for each identifier.
+
 ## Outbox
 
 **Hold**:
