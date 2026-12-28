@@ -7,6 +7,7 @@ namespace TangibleDDD\Core\Tests\Unit\BehaviourWorkflows;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use TangibleDDD\Application\Commands\ICommand;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\AttributedReporting;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\CorrectionConfig;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ForeignConfig;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ImperativeReporting;
@@ -55,6 +56,7 @@ final class WorkflowLifecycleTest extends TestCase {
   /** @return iterable<string, array{class-string}> */
   public static function handlers(): iterable {
     yield 'imperative' => [ImperativeReporting::class];
+    yield 'attributed' => [AttributedReporting::class];
   }
 
   /** A handler as a new process would build it: only the stores survive. */

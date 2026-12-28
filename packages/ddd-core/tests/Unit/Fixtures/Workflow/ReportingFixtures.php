@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace TangibleDDD\Core\Tests\Unit\Fixtures\Workflow;
 
+use TangibleDDD\Application\BehaviourWorkflows\AttributedWorkflowHandler;
+use TangibleDDD\Application\BehaviourWorkflows\Behaviour;
+use TangibleDDD\Application\BehaviourWorkflows\Honours;
+use TangibleDDD\Application\BehaviourWorkflows\Saga;
 use TangibleDDD\Application\BehaviourWorkflows\StartsFromFacts;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowHandler;
 use TangibleDDD\Application\Commands\ICommand;
@@ -180,9 +184,10 @@ trait ReportingSteps {
     return null;
   }
 
-  /** What a consumer does on a wake: release the waiting items, then run. */
+  /** What a consumer does on a wake: check the run, release the waiting items, then run. */
   public function wake(int $id): void {
     $run = $this->workflow_repo->get_by_id($id);
+    $this->validate_workflow($run);
     foreach ($this->item_repo->get_for_step($id, $run->get_current_idx(), $run->get_current_phase())->waiting() as $item) {
       $item->status = WorkItemStatus::pending;
       $this->item_repo->save($item);
@@ -275,5 +280,75 @@ final class ImperativeReporting extends WorkflowHandler {
       };
     }
     throw new InvariantException('Invalid behaviour');
+  }
+}
+
+final class ReportingVocabulary {
+  public const TYPES = [
+    ['notice', NoticeConfig::class],
+    ['resend', ResendConfig::class],
+    ['correction', CorrectionConfig::class],
+  ];
+}
+
+/** The same bodies, declared. */
+#[Honours(ReportingVocabulary::class)]
+class AttributedReporting extends AttributedWorkflowHandler {
+  use ReportingSteps;
+
+  #[Behaviour]
+  protected function notice(NoticeConfig $config, WorkItem $item): BehaviourExecutionResult {
+    return $this->send_notice($config, $item);
+  }
+
+  #[Behaviour]
+  protected function resend_later(ResendConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): Saga {
+    return Saga::sequence(
+      fn () => $this->wait_for_timer($config, $item, $previous),
+      fn () => $this->resend($config, $item, $previous),
+    );
+  }
+
+  #[Behaviour]
+  protected function correct(CorrectionConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): Saga {
+    return Saga::sequence(
+      fn () => $this->ask($config, $item),
+      fn () => $this->wait_for_correction($config, $item, $previous),
+      fn () => $this->resend($config, $item, $previous),
+      fn () => $this->tell($config, $item),
+    );
+  }
+}
+
+/** A deploy that lost a phase: ResendConfig still says two. */
+#[Honours(ReportingVocabulary::class)]
+final class ShortenedReporting extends AttributedReporting {
+  #[Behaviour]
+  protected function resend_later(ResendConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): Saga {
+    return Saga::sequence(function (): never { throw new \RuntimeException('ran a phase'); });
+  }
+}
+
+/** Its notice throws whatever the test put in $throws. */
+#[Honours(ReportingVocabulary::class)]
+final class ThrowingReporting extends AttributedReporting {
+  public \Throwable $throws;
+
+  #[Behaviour]
+  protected function notice(NoticeConfig $config, WorkItem $item): BehaviourExecutionResult {
+    throw $this->throws;
+  }
+}
+
+/** Records the command id each notice would dispatch under (W4). */
+#[Honours(ReportingVocabulary::class)]
+final class DispatchingReporting extends AttributedReporting {
+  /** @var list<?string> */
+  public array $ids = [];
+
+  #[Behaviour]
+  protected function notice(NoticeConfig $config, WorkItem $item): BehaviourExecutionResult {
+    $this->ids[] = \TangibleDDD\Runtime\Ids\DeterministicCommandId::take();
+    return parent::notice($config, $item);
   }
 }
