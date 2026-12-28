@@ -1,6 +1,6 @@
 # Declared behaviours
 
-**Status:** CURRENT from the release after 0.9.4.
+**Status:** CURRENT from 0.9.5.
 
 A `WorkflowHandler` executes whatever behaviour configs a run holds. This page
 shows how a handler says which ones it executes, how a test proves it has a
