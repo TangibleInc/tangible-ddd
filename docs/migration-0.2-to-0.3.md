@@ -881,3 +881,15 @@ arrives on the next request, through the existing migration trigger.
   failed. The run stays active, but its wake is spent (a WordPress listener
   gets one attempt), so check active runs against the contract before the
   rollout and dispatch a refused run again after fixing it.
+
+### Unreleased follow-up — persisted Saga plans and strict workflow reads
+
+- Existing positional sequences and `ISagaBehaviour::no_phases()` remain
+  supported. There is no schema change. Planned run configs reserve the
+  JSON field `saga_plan`. Audit consumers for that field before upgrading.
+- Built-in repositories now refuse unreadable config and result entries
+  instead of dropping entries and shifting the cursor. Keep historical
+  decoders installed. Check active rows, stop incompatible workers, and
+  upgrade custom repositories before enabling new plans.
+- Follow the [rollout and rollback procedure](declared-behaviours.md#storage-and-rollback).
+  Old workers may silently execute a different sequence.

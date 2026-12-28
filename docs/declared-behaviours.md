@@ -6,7 +6,7 @@ A `WorkflowHandler` executes whatever behaviour configs a run holds. This page
 shows how a handler says which ones it executes, how a test proves it has a
 method for each, and how a multi-phase behaviour names its phases. The
 decision and its limits are in
-[ADR 0024](adr/0024-a-handler-declares-the-behaviours-it-executes.md).
+ADR 0024 in the source checkout.
 
 ## Declare and execute
 
@@ -79,14 +79,14 @@ Reflection cannot see everything. Also test:
 - each config with populated values through `to_json()` and `from_json()`,
   including the type it writes;
 - one stored run per phase, resumed by a new handler instance. Two phases in
-  swapped order pass every check and do the wrong thing.
+  swapped order can pass the positional checks and do the wrong thing.
 
 ## What a refused run does
 
 Everything the run still has to do is checked before its next save, schedule
 or effect, so a foreign behaviour at the end stops the ones in front of it
-too. Behaviours the run has finished are not checked, so one can be retired
-once no active run still has it ahead.
+too. The handler checks only remaining behaviours. Storage still needs
+decoders for the entire row.
 
 One mistake shows only when the run gets there: a `Saga` with another number
 of closures than `no_phases()`. The behaviours in front of it have run by then,
@@ -122,9 +122,100 @@ and before releasing the waiting items of a run that is being resumed.
 
 ## Moving an existing handler
 
-Keep the handler's class name, constructor and lifecycle methods. Replace
+For positional sequences, keep the handler's class name, constructor and lifecycle methods. Replace
 `execute_one()` with one method per config and move each phase's case into a
 private method. Stored types, phase numbers and results have to mean the same
 as before; then runs that are waiting resume under the new handler, and under
 the old one after a rollback. There is no need to move a handler with a single
 behaviour.
+
+## Keep the original phase order across deployments
+
+Use `Saga::sequence()` when every active run can continue using the deployed
+order. Use `Saga::named()` when an outstanding run owes a specific sequence.
+This opt-in extends ADR 0024. See ADR 0025 in the source checkout.
+
+The administrator chooses behaviours and settings. Application code creates
+a fresh config for each occurrence when it builds the run, including those
+that have yet to start. Choose the plan there. Never accept the phase list
+from an editor. The following example assumes all old unplanned runs used V1.
+
+```php
+final class Correction extends BaseBehaviourConfig implements IPlannedSagaBehaviour {
+  public const V1 = ['invite', 'await', 'resend'];
+  public const V2 = ['invite', 'await', 'review', 'resend'];
+
+  public function __construct(
+    public readonly array $fields,
+    private readonly SagaPlan $saga_plan,
+  ) {
+    parent::__construct();
+  }
+
+  public function get_behaviour_type(): string { return 'correction'; }
+  public function saga_plan(): SagaPlan { return $this->saga_plan; }
+  public function no_phases(): int { return count($this->saga_plan->names); }
+
+  protected static function from_json_instance(\stdClass|array $rendered_data, ...$params): static {
+    $data = (array) $rendered_data;
+    return new static($data['fields'], SagaPlan::restore($data, self::V1));
+  }
+}
+
+$config = new Correction(['email'], new SagaPlan(Correction::V2));
+```
+
+Import `SagaPlan` and `IPlannedSagaBehaviour` from
+`TangibleDDD\Domain\ValueObjects\Behaviours`. For a new tag with no legacy
+rows use `SagaPlan::restore($data)` so absence is an error. A present null,
+empty list or repeated identifier is always invalid. Each identifier starts
+with a lowercase ASCII letter and contains only lowercase letters, digits
+and underscores. Give repeated operations distinct identifiers.
+
+In the handler that honours this config, declare every supported order.
+Keep all phase methods side-effect free until the chosen closure runs.
+Each private operation below returns a BehaviourExecutionResult.
+
+```php
+#[Behaviour(plans: [Correction::V1, Correction::V2])]
+protected function correct(Correction $config, WorkItem $item, ?BehaviourExecutionResult $previous): Saga {
+  return Saga::named(
+    invite: fn() => $this->invite($config, $item),
+    await: fn() => $this->await_correction($config, $item, $previous),
+    review: fn() => $this->review($config, $item),
+    resend: fn() => $this->submit_again($config, $item),
+  );
+}
+```
+
+At phase three a V1 run resends and a V2 run reviews. Both use today's code.
+The run still owns advancement. The stored order supplies the length and
+the mapping from one-based ledger phases to operations. A mandatory rule
+for **every** resend belongs inside the resend decision even for V1.
+
+Compilation checks the declaration. Before work, the handler checks the
+remaining orders against it. Closures are dynamic. An implementation
+missing from the returned Saga is detected when that behaviour is reached,
+before any of its phase closures runs. Test every retained order and wake.
+In the source checkout see `PlannedSagaTest` in ddd-core and the
+`DeclaredReport` fixture in ddd-conformance.
+
+### Storage and rollback
+
+WordPress, PDO and Symfony store `saga_plan` inside each planned run config.
+The slot is reserved. Custom repositories should use
+`TangibleDDD\Infra\Persistence\Shared\WorkflowJson::encode_configs($configs)`,
+`WorkflowJson::configs($id, $json)` and `WorkflowJson::results($id, $json)`.
+These readers reject unreadable list entries with their workflow and index.
+The general array decoder can silently drop an unknown type. With a positional
+cursor this can execute the next behaviour in its place. Keep config decoders
+registered even for steps that have finished if their rows still need reading.
+
+1. Audit existing rows and custom readers. Recover ambiguous legacy orders
+   explicitly. Preserve a plan when cloning a config for another batch.
+2. Deploy readers supporting both orders to **all** workers and repair tools
+   before enabling new writes. Test old rows, forks and refusal of a reordered
+   plan before releasing a waiting item.
+3. Enable the new order only for new runs. Keep the compatible reader during
+   rollback. A pre-upgrade worker can ignore a saved plan or skip an unknown
+   tag. Drain or explicitly migrate affected runs before reverting readers.

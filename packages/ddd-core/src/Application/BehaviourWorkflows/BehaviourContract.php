@@ -8,6 +8,8 @@ use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
 use TangibleDDD\Domain\ValueObjects\Behaviours\ISagaBehaviour;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItem;
+use TangibleDDD\Domain\ValueObjects\Behaviours\IPlannedSagaBehaviour;
+use TangibleDDD\Domain\ValueObjects\Behaviours\SagaPlan;
 use TangibleDDD\IncorrectUsage;
 
 /**
@@ -36,6 +38,8 @@ final readonly class BehaviourContract {
     public string $handler,
     public array $types,
     public array $methods,
+    /** @var array<class-string, list<list<string>>> */
+    public array $plans,
   ) {}
 
   /**
@@ -51,7 +55,25 @@ final readonly class BehaviourContract {
         throw new IncorrectUsage(sprintf('%s promises "%s" but has no #[Behaviour] method for %s', $handler, $type, $config));
       }
     }
-    return new self($handler, $types, $methods);
+    $plans = [];
+    foreach( $methods as $config => [$name] ) {
+      $method = new \ReflectionMethod($handler, $name);
+      $orders = $method->getAttributes(Behaviour::class)[0]->newInstance()->plans;
+      if( !array_is_list($orders) || (bool) $orders !== is_subclass_of($config, IPlannedSagaBehaviour::class) ) {
+        throw new IncorrectUsage("$handler::$name must declare plans exactly for planned Saga configs");
+      }
+      foreach( $orders as $order ) {
+        try {
+          new SagaPlan($order);
+        } catch( \InvalidArgumentException|\TypeError $e ) {
+          throw new IncorrectUsage("$handler::$name has an invalid Saga plan", 0, $e);
+        }
+      }
+      if( $orders ) {
+        $plans[$config] = $orders;
+      }
+    }
+    return new self($handler, $types, $methods, $plans);
   }
 
   /**

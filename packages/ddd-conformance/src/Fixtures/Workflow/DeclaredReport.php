@@ -40,12 +40,12 @@ final class DeclaredReport extends AttributedWorkflowHandler {
     $this->handle_workflow($workflow);
   }
 
-  #[Behaviour]
+  #[Behaviour(plans: [ReportConfig::PHASES])]
   protected function report(ReportConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): Saga {
-    return Saga::sequence(
-      fn () => $this->ask($config, $item),
-      fn () => $this->await_answer($config, $item, $previous),
-      fn () => $this->resend($config, $item),
+    return Saga::named(
+      resend: fn () => $this->resend($config, $item),
+      ask: fn () => $this->ask($config, $item),
+      await_answer: fn () => $this->await_answer($config, $item, $previous),
     );
   }
 

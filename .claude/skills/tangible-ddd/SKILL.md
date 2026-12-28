@@ -216,6 +216,17 @@ their `Application\IntegrationListeners` service namespace. Its only policy is
   [modeling rules](../../../docs/modeling-rules.md) before adapting old
   examples. Never infer a current API from a historical plan.
 
+## Workflow changes
+
+Identify the intent, its supported behaviour configs, and who chooses their
+order. Use a LongProcess when the steps commission separate commands.
+Keep imperative handlers working. Where the installed version supports
+[declared behaviours](../../../docs/declared-behaviours.md), test coverage
+with BehaviourContract. Use a saved Saga plan when a run must retain its
+original phase order. Test one old wait and one new run across the deployment.
+Keep compatible readers on all workers. Verify the wake belongs to this wait
+before releasing items. A waiting status alone cannot prove what changed.
+
 ## Before approving a write path
 
 - Can another writer bypass the invariant?

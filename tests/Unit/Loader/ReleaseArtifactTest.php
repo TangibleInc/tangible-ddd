@@ -52,6 +52,7 @@ class ReleaseArtifactTest extends TestCase
             'docs/eventing-lanes.md',
             'docs/consumer-modules.md',
             'docs/wiring-a-consumer.md',
+            'docs/declared-behaviours.md',
             'docs/intents.md',
             'docs', 'docs/agents.md', 'docs/modeling-rules.md',
             '.claude', '.claude/skills', '.claude/skills/tangible-ddd',
