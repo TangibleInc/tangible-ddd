@@ -28,7 +28,7 @@ final readonly class BehaviourContract {
   private const PARAMETERS = [1 => WorkItem::class, 2 => BehaviourExecutionResult::class];
 
   /**
-   * @param class-string<WorkflowHandler> $handler
+   * @param class-string<AttributedWorkflowHandler> $handler
    * @param array<string, class-string<BaseBehaviourConfig>> $types stored type => config class
    * @param array<class-string<BaseBehaviourConfig>, array{string, int}> $methods config class => [method, parameter count]
    */
@@ -88,7 +88,7 @@ final readonly class BehaviourContract {
   public function assert_registered(): void {
     foreach( $this->types as $type => $config ) {
       try {
-        $registered = BaseBehaviourConfig::class_for_type((string) $type);
+        $registered = BaseBehaviourConfig::class_for_type($type);
       } catch( \InvalidArgumentException $e ) {
         throw new IncorrectUsage(sprintf('%s needs behaviour type "%s" (%s), which is not registered', $this->handler, $type, $config), 0, $e);
       }
@@ -100,17 +100,22 @@ final readonly class BehaviourContract {
 
   /** @return array<string, class-string<BaseBehaviourConfig>> */
   private static function types_of(string $handler): array {
-    if( !is_subclass_of($handler, WorkflowHandler::class) ) {
-      throw new IncorrectUsage("$handler is not a WorkflowHandler");
+    if( !is_subclass_of($handler, AttributedWorkflowHandler::class) ) {
+      throw new IncorrectUsage("$handler is not an AttributedWorkflowHandler");
     }
     $class = new \ReflectionClass($handler);
     if( $class->isAbstract() ) {
       throw new IncorrectUsage("$handler is abstract; compile the concrete handler");
     }
-    $honours = $class->getAttributes(Honours::class);
-    if( $honours === [] ) {
-      throw new IncorrectUsage("$handler declares no vocabulary: add #[Honours(...)] to the class itself");
+    // The nearest declaration: a test double or a lazy proxy is a subclass that
+    // declares nothing. Its methods are still checked as they are.
+    for( $declaring = $class; $declaring && !$declaring->getAttributes(Honours::class); ) {
+      $declaring = $declaring->getParentClass();
     }
+    if( !$declaring ) {
+      throw new IncorrectUsage("$handler declares no vocabulary: add #[Honours(...)] to the class");
+    }
+    $honours = $declaring->getAttributes(Honours::class);
 
     $vocabulary = $honours[0]->newInstance()->vocabulary;
     if( !class_exists($vocabulary) ) {
@@ -128,13 +133,14 @@ final readonly class BehaviourContract {
     $types = [];
     foreach( $pairs as $i => $pair ) {
       if( !is_array($pair) || !array_is_list($pair) || count($pair) !== 2
-        || !is_string($pair[0]) || trim($pair[0]) === '' || !is_string($pair[1]) ) {
-        throw new IncorrectUsage("$handler: $vocabulary::TYPES entry $i is not a [type, config class] pair");
+        || !is_string($pair[0]) || trim($pair[0]) === '' || is_int(array_key_first([$pair[0] => 0])) || !is_string($pair[1]) ) {
+        throw new IncorrectUsage("$handler: $vocabulary::TYPES entry $i is not a [type, config class] pair, with a type that is not a number");
       }
       [$type, $config] = $pair;
-      if( !is_subclass_of($config, BaseBehaviourConfig::class) || !(new \ReflectionClass($config))->isInstantiable() ) {
+      if( !is_subclass_of($config, BaseBehaviourConfig::class) || (new \ReflectionClass($config))->isAbstract() ) {
         throw new IncorrectUsage(sprintf('%s: %s::TYPES "%s" names %s, which is not a concrete behaviour config', $handler, $vocabulary, $type, $config));
       }
+      $config = (new \ReflectionClass($config))->getName(); // as declared, whatever case or alias was written
       if( isset($types[$type]) ) {
         throw new IncorrectUsage(sprintf('%s: %s::TYPES lists type "%s" twice', $handler, $vocabulary, $type));
       }
@@ -162,6 +168,7 @@ final readonly class BehaviourContract {
         throw new IncorrectUsage("$label: a #[Behaviour] method is protected and not static");
       }
       $config = self::config_of($method, $label);
+      $config = class_exists($config) ? (new \ReflectionClass($config))->getName() : $config;
       if( !in_array($config, $promised, true) ) {
         throw new IncorrectUsage("$label executes $config, which is outside the handler's vocabulary");
       }

@@ -352,3 +352,41 @@ final class DispatchingReporting extends AttributedReporting {
     return parent::notice($config, $item);
   }
 }
+
+/** Writes NoticeConfig's type. */
+final class ImpostorConfig extends BaseBehaviourConfig {
+  public function get_behaviour_type(): string { return 'notice'; }
+
+  protected static function from_json_instance(\stdClass|array $rendered_data, ...$params): static {
+    return new static();
+  }
+}
+
+final class NoticeVocabulary {
+  public const TYPES = [['notice', NoticeConfig::class]];
+}
+
+final class ForeignVocabulary {
+  public const TYPES = [['foreign', ForeignConfig::class]];
+}
+
+/** Its behaviour has the name of a private method of AttributedWorkflowHandler. */
+#[Honours(NoticeVocabulary::class)]
+final class ContractReporting extends AttributedWorkflowHandler {
+  use ReportingSteps;
+
+  #[Behaviour]
+  protected function contract(NoticeConfig $config, WorkItem $item): BehaviourExecutionResult {
+    return $this->send_notice($config, $item);
+  }
+}
+
+#[Honours(ForeignVocabulary::class)]
+final class ForeignReporting extends AttributedWorkflowHandler {
+  use ReportingSteps;
+
+  #[Behaviour]
+  protected function foreign(ForeignConfig $config, WorkItem $item): BehaviourExecutionResult {
+    return $this->done($config, $item, BehaviourExecutionStatus::completed);
+  }
+}

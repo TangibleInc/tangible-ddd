@@ -46,7 +46,8 @@ final class ReportingHandler extends AttributedWorkflowHandler {
   `no_phases()` closures; any other returns a `BehaviourExecutionResult`.
 - Building the sequence must do nothing else. Only the phase the run stands
   at is called.
-- A subclass repeats `#[Honours]`, and an override repeats `#[Behaviour]`.
+- A subclass keeps its parent's `#[Honours]` unless it names its own. An
+  override repeats `#[Behaviour]`.
 
 ## Register and test
 
@@ -82,8 +83,17 @@ Reflection cannot see everything. Also test:
 
 ## What a refused run does
 
-The whole run is checked before its first save, schedule or effect, so a
-foreign behaviour at the end stops the ones in front of it too.
+Everything the run still has to do is checked before its next save, schedule
+or effect, so a foreign behaviour at the end stops the ones in front of it
+too. Behaviours the run has finished are not checked, so one can be retired
+once no active run still has it ahead.
+
+One mistake shows only when the run gets there: a `Saga` with another number
+of closures than `no_phases()`. The behaviours in front of it have run by then,
+and other runs of the same dispatch have not been scheduled. If the dispatch
+rolls back its transaction, the record that those behaviours ran is rolled
+back too, and the next dispatch repeats them. The test with one stored run per
+phase catches this before a deploy.
 
 - `IncorrectUsage`: the declaration, the registry or a sequence's length is
   wrong. Fix the code.
@@ -98,6 +108,10 @@ usually spent, so after the fix someone has to dispatch the run again:
 - Symfony does not retry these exceptions. The wakeup is kept for the
   operator.
 - A fact that starts a workflow is redelivered within its own budget.
+
+A handler that dispatches another workflow synchronously from inside a
+behaviour sees the inner refusal as its own `InvariantException`, which marks
+the outer run failed. Reschedule the inner run instead.
 
 Before a rollout, compare the behaviours and phases of the active runs with
 the new contract. That is cheaper than finding the spent wakes afterwards.

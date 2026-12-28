@@ -15,7 +15,7 @@ namespace TangibleDDD\Application\BehaviourWorkflows;
  *     ];
  *   }
  *
- * Declared on the concrete handler; a subclass does not inherit it.
+ * A subclass keeps its parent's vocabulary unless it names its own.
  * BehaviourContract::compile() checks the promise.
  */
 #[\Attribute(\Attribute::TARGET_CLASS)]

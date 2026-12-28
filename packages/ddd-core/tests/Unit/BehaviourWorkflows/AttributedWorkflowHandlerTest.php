@@ -7,12 +7,16 @@ namespace TangibleDDD\Core\Tests\Unit\BehaviourWorkflows;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use TangibleDDD\Application\BehaviourWorkflows\AttributedWorkflowHandler;
 use TangibleDDD\Application\Commands\ICommand;
 use TangibleDDD\Core\Tests\Unit\Fixtures\RecordingLogger;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\AttributedReporting;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ContractReporting;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\CorrectionConfig;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\DispatchingReporting;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ForeignConfig;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ForeignReporting;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ImpostorConfig;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\Journal;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\JournaledItems;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\JournaledRuns;
@@ -61,11 +65,11 @@ final class AttributedWorkflowHandlerTest extends TestCase {
   }
 
   /**
-   * @template T of AttributedReporting
+   * @template T of AttributedWorkflowHandler
    * @param class-string<T> $handler
    * @return T
    */
-  private function fresh(string $handler = AttributedReporting::class): AttributedReporting {
+  private function fresh(string $handler = AttributedReporting::class): AttributedWorkflowHandler {
     return $handler::on($this->runs, $this->items, $this->journal);
   }
 
@@ -155,6 +159,101 @@ final class AttributedWorkflowHandlerTest extends TestCase {
     self::assertSame($before, $this->runs->rows);
     self::assertSame([], $this->items->rows);
     self::assertSame([], $this->journal->lines);
+  }
+
+  /** An ordinary behaviour has one phase; any other number would carry over into the saga behind it. */
+  #[TestWith([2])]
+  #[TestWith([3])]
+  public function test_an_ordinary_behaviour_past_phase_one_leaves_the_run_as_it_was(int $phase): void {
+    $id = $this->runs->seed(new BehaviourWorkflow(null, 7, 'request', [new NoticeConfig(), new ResendConfig()], current_phase: $phase));
+    $before = $this->runs->rows;
+
+    self::assert_throws(InvariantException::class, fn () => $this->fresh()->redeliver($id));
+
+    self::assertSame([$before, [], []], [$this->runs->rows, $this->items->rows, $this->journal->lines]);
+  }
+
+  /** Only what is left to do has to be executable, so a behaviour can be retired behind the runs that passed it. */
+  public function test_a_behaviour_the_run_is_past_does_not_have_to_be_declared(): void {
+    $done = BehaviourExecutionResult::builder(new ForeignConfig())(true, 'done', BehaviourExecutionStatus::completed);
+    $id = $this->runs->seed(new BehaviourWorkflow(null, 7, 'request', [new ForeignConfig(), new NoticeConfig()], [$done], current_idx: 1));
+
+    $this->fresh()->redeliver($id);
+
+    self::assertSame(['notice:42:42'], $this->journal->only('notice'));
+    self::assertTrue($this->runs->get_by_id($id)->is_complete());
+  }
+
+  public function test_a_duplicate_wake_of_a_finished_run_does_nothing(): void {
+    $done = BehaviourExecutionResult::builder(new ForeignConfig())(true, 'done', BehaviourExecutionStatus::completed);
+    $id = $this->runs->seed(new BehaviourWorkflow(null, 7, 'request', [new ForeignConfig()], [$done], current_idx: 1, is_complete: true));
+
+    $this->fresh()->redeliver($id);
+
+    self::assertSame([], $this->journal->only('notice', 'schedule'));
+  }
+
+  public function test_a_run_without_behaviours_is_refused_before_it_is_saved(): void {
+    $reporting = $this->fresh();
+    $reporting->answer = [self::run_of()];
+
+    self::assert_throws(InvariantException::class, static fn () => $reporting->handle(self::command()));
+    self::assertSame([], $this->journal->lines);
+  }
+
+  /** The stored type is known, but the config is another class that writes the same type. */
+  public function test_another_class_with_a_declared_type_is_refused(): void {
+    $reporting = $this->fresh();
+    $reporting->answer = [self::run_of(new ImpostorConfig())];
+
+    self::assert_throws(InvariantException::class, static fn () => $reporting->handle(self::command()));
+    self::assertSame([], $this->journal->lines);
+  }
+
+  /** AttributedWorkflowHandler's own private names are free for a consumer to use. */
+  public function test_a_behaviour_method_may_be_called_contract(): void {
+    $reporting = $this->fresh(ContractReporting::class);
+    $reporting->answer = [self::run_of(new NoticeConfig())];
+
+    $reporting->handle(self::command());
+
+    self::assertSame(['notice:42:42'], $this->journal->only('notice'));
+  }
+
+  /** Each handler class has its own contract, also when both run in one process. */
+  public function test_two_handlers_with_different_vocabularies_do_not_share_a_contract(): void {
+    $this->fresh()->redeliver($this->runs->seed(self::run_of(new NoticeConfig())));
+
+    $id = $this->runs->seed(self::run_of(new ForeignConfig()));
+    $this->fresh(ForeignReporting::class)->redeliver($id);
+    self::assertTrue($this->runs->get_by_id($id)->is_complete());
+    self::assert_throws(InvariantException::class, fn () => $this->fresh(ForeignReporting::class)->redeliver($this->runs->seed(self::run_of(new NoticeConfig()))));
+  }
+
+  public function test_an_undeclared_subclass_runs_like_its_parent(): void {
+    $double = new class($this->runs, $this->items) extends AttributedReporting {};
+    $double->journal = $this->journal;
+    $double->answer = [self::run_of(new NoticeConfig())];
+
+    $double->handle(self::command());
+
+    self::assertSame(['notice:42:42'], $this->journal->only('notice'));
+  }
+
+  /**
+   * A sequence's length shows only when the run reaches it: what came before
+   * has happened, and the run stops there without being marked failed.
+   */
+  public function test_a_saga_of_the_wrong_length_behind_another_behaviour_stops_the_run_there(): void {
+    $id = $this->runs->seed(self::run_of(new NoticeConfig(), new ResendConfig()));
+
+    self::assert_throws(IncorrectUsage::class, fn () => $this->fresh(ShortenedReporting::class)->redeliver($id));
+    self::assertSame(['notice:42:42'], $this->journal->lines);
+    self::assertTrue($this->runs->get_by_id($id)->is_active());
+
+    $this->fresh()->redeliver($id);
+    self::assertSame(['notice:42:42'], $this->journal->only('notice'), 'the ledger kept the notice from going out twice');
+    self::assertSame(['schedule#1+120'], $this->journal->only('schedule'));
   }
 
   /** A bad deploy must not end the runs that were waiting for it. */

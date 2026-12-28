@@ -35,7 +35,8 @@ final readonly class Saga {
   /**
    * Run the phase the cursor names.
    *
-   * @throws IncorrectUsage when the sequence and no_phases() disagree
+   * @throws IncorrectUsage when the sequence and no_phases() disagree; only
+   *   seen here, when the run has reached this behaviour
    * @throws InvariantException when the stored phase is outside the sequence
    */
   public function current(ISagaBehaviour $config, int $phase): BehaviourExecutionResult {

@@ -6,6 +6,7 @@ namespace TangibleDDD\Core\Tests\Unit\BehaviourWorkflows;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use TangibleDDD\Application\BehaviourWorkflows\AttributedWorkflowHandler;
 use TangibleDDD\Application\BehaviourWorkflows\Behaviour;
 use TangibleDDD\Application\BehaviourWorkflows\BehaviourContract;
 use TangibleDDD\Application\BehaviourWorkflows\Honours;
@@ -53,6 +54,13 @@ final class ShortPair { public const TYPES = [['notice']]; }
 final class LongPair { public const TYPES = [['notice', NoticeConfig::class, 'extra']]; }
 final class BareString { public const TYPES = ['notice']; }
 final class BlankType { public const TYPES = [['', NoticeConfig::class]]; }
+final class IntegerLikeType { public const TYPES = [['7', NoticeConfig::class]]; }
+final class Miscased { public const TYPES = [['notice', 'tangibleddd\core\tests\unit\fixtures\workflow\noticeconfig']]; }
+final class Factories { public const TYPES = [['factory', FactoryConfig::class]]; }
+final class FactoryConfig extends BaseBehaviourConfig {
+  private function __construct() { parent::__construct(); }
+  public function get_behaviour_type(): string { return 'factory'; }
+}
 final class NumericType { public const TYPES = [[7, NoticeConfig::class]]; }
 final class AbstractConfig { public const TYPES = [['any', BaseBehaviourConfig::class]]; }
 final class NotAConfig { public const TYPES = [['any', \stdClass::class]]; }
@@ -62,10 +70,9 @@ final class TwiceTheClass { public const TYPES = [['notice', NoticeConfig::class
 
 // ── Handlers. The constructor throws: nothing here may be built. ─────────────
 
-abstract class Unbuildable extends WorkflowHandler {
+abstract class Unbuildable extends AttributedWorkflowHandler {
   public function __construct() { throw new \RuntimeException('built during inspection'); }
   protected function get_workflows(ICommand $command): array { return []; }
-  protected function execute_one(BaseBehaviourConfig $config, WorkItem $item, ?Result $previous): Result { throw new \RuntimeException('executed'); }
   protected function generate_work_items(BehaviourWorkflow $workflow, BaseBehaviourConfig $config): WorkItemList { return new WorkItemList([]); }
   protected function reschedule(BehaviourWorkflow $workflow, int $delay_seconds): void {}
 }
@@ -91,7 +98,25 @@ final class HoleInOverride extends BothMethods {
   protected function resend(ResendConfig $config, WorkItem $item, ?Result $previous): Saga { throw new \RuntimeException('executed'); }
 }
 
-final class InheritsNoVocabulary extends Overriding {}
+/** What a test double or a lazy proxy is: a subclass that declares nothing. */
+class PlainSubclass extends BothMethods {}
+#[Honours(Both::class)]
+class Declared extends BothMethods {}
+final class Doubled extends Declared {}
+
+#[Honours(OnlyNotice::class)]
+final class Redeclared extends Declared {}
+
+/** It has the attributes, but its execute_one() would never read them. */
+#[Honours(OnlyNotice::class)]
+final class NotDispatched extends WorkflowHandler {
+  #[Behaviour]
+  protected function notify(NoticeConfig $config): Result { throw new \RuntimeException('executed'); }
+  protected function get_workflows(ICommand $command): array { return []; }
+  protected function execute_one(BaseBehaviourConfig $config, WorkItem $item, ?Result $previous): Result { throw new \RuntimeException('executed'); }
+  protected function generate_work_items(BehaviourWorkflow $workflow, BaseBehaviourConfig $config): WorkItemList { return new WorkItemList([]); }
+  protected function reschedule(BehaviourWorkflow $workflow, int $delay_seconds): void {}
+}
 
 final class Undeclared extends BothMethods {}
 
@@ -150,12 +175,41 @@ final class BehaviourContractTest extends TestCase {
     self::assertSame([NoticeConfig::class => ['notify', 1], ResendConfig::class => ['resend', 3]], $contract->methods);
   }
 
+  public function test_a_subclass_inherits_the_nearest_vocabulary(): void {
+    $contract = BehaviourContract::compile(Doubled::class);
+
+    self::assertSame(Doubled::class, $contract->handler);
+    self::assertCount(2, $contract->methods);
+  }
+
+  public function test_class_names_are_read_as_declared_whatever_their_case(): void {
+    $handler = self::handler_with(
+      '#[\TangibleDDD\Application\BehaviourWorkflows\Behaviour] protected function m(\\' . strtolower(NoticeConfig::class) . ' $c): \\' . Result::class . ' { throw new \RuntimeException(); }',
+      '\TangibleDDD\Application\BehaviourWorkflows\Honours(\\' . Miscased::class . '::class)',
+    );
+    $contract = BehaviourContract::compile($handler);
+
+    self::assertSame(['notice' => NoticeConfig::class], $contract->types);
+    self::assertSame([NoticeConfig::class => ['m', 1]], $contract->methods);
+  }
+
+  public function test_a_config_built_by_a_factory_is_a_concrete_config(): void {
+    $handler = self::handler_with(
+      '#[\TangibleDDD\Application\BehaviourWorkflows\Behaviour] protected function m(\\' . FactoryConfig::class . ' $c): \\' . Result::class . ' { throw new \RuntimeException(); }',
+      '\TangibleDDD\Application\BehaviourWorkflows\Honours(\\' . Factories::class . '::class)',
+    );
+
+    self::assertSame(['factory' => FactoryConfig::class], BehaviourContract::compile($handler)->types);
+  }
+
   /** @return iterable<string, array{class-string, list<string>}> */
   public static function broken_handlers(): iterable {
     yield 'no vocabulary' => [Undeclared::class, ['Undeclared', 'Honours']];
-    yield 'the attribute is not inherited' => [InheritsNoVocabulary::class, ['InheritsNoVocabulary', 'Honours']];
+    yield 'a subclass of a handler without one' => [PlainSubclass::class, ['PlainSubclass', 'Honours']];
+    yield 'a subclass names a smaller vocabulary' => [Redeclared::class, ['Redeclared::resend', ResendConfig::class]];
+    yield 'nothing dispatches to its methods' => [NotDispatched::class, ['NotDispatched', 'AttributedWorkflowHandler']];
     yield 'abstract handler' => [AbstractHandler::class, ['AbstractHandler', 'concrete']];
-    yield 'not a workflow handler' => [NotAHandler::class, ['NotAHandler', 'WorkflowHandler']];
+    yield 'not a workflow handler' => [NotAHandler::class, ['NotAHandler', 'AttributedWorkflowHandler']];
     yield 'missing method' => [MissingResend::class, ['MissingResend', 'resend', ResendConfig::class]];
     yield 'an override dropped the attribute' => [HoleInOverride::class, ['HoleInOverride', 'resend', ResendConfig::class]];
     yield 'two methods for one config' => [DuplicateNotice::class, ['DuplicateNotice', 'notify', 'notify_again', NoticeConfig::class]];
@@ -183,6 +237,7 @@ final class BehaviourContractTest extends TestCase {
     yield 'three elements' => [LongPair::class, 'entry 0'];
     yield 'not a pair' => [BareString::class, 'entry 0'];
     yield 'blank type' => [BlankType::class, 'entry 0'];
+    yield 'type PHP would turn into an integer key' => [IntegerLikeType::class, 'entry 0'];
     yield 'type is no string' => [NumericType::class, 'entry 0'];
     yield 'abstract config' => [AbstractConfig::class, BaseBehaviourConfig::class];
     yield 'not a config' => [NotAConfig::class, 'stdClass'];
