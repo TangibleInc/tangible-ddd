@@ -469,4 +469,4 @@ Before releasing a host/module pair:
     supporting module deactivation.
 
 See [Wiring a consumer](wiring-a-consumer.md) for the host contract and the
-[release ledger](migration-0.2-to-0.3.md) for version-specific rollout work.
+[release ledger](https://github.com/TangibleInc/tangible-ddd/blob/057472e173dc0f151f901efb98beb9b3fd8840c4/docs/migration-0.2-to-0.3.md) for version-specific rollout work.

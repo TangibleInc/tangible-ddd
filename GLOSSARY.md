@@ -12,6 +12,17 @@ inside the framework, its trace and its dashboard; consumer-facing docs use it
 only when explaining the `Kind` API or a causal-storage field
 ([ADR 0013](docs/adr/0013-public-docs-speak-conventional-terms.md)).
 
+## Decision authority
+
+A **bounded context** is the scope within which a model and its terms have
+one agreed meaning. Identify which context owns each decision even when
+several contexts share a deployment.
+
+A **commitment** records an authoritative decision. **Evidence** records
+what a source reported and when. An **interpretation** is the conclusion
+currently drawn from evidence under a stated rule. These distinctions
+describe meaning. They impose no particular storage layout.
+
 ## Integration events
 
 **Announce**:

@@ -121,7 +121,13 @@ final class ReleaseArchiveTest extends TestCase
             'packages/ddd-wp/composer.json' => '{}',
             'packages/ddd-wp/src/Infra/Config.php' => "<?php\n",
             'packages/ddd-wp/wordpress/hooks.php' => "<?php\n",
-            // the three documents a consumer's AGENTS.md links to
+            // the consumer guides
+            'docs/consumer-design-interview.md' => "x\n",
+            'docs/consistency-and-recovery.md' => "x\n",
+            'docs/eventing-lanes.md' => "x\n",
+            'docs/consumer-modules.md' => "x\n",
+            'docs/wiring-a-consumer.md' => "x\n",
+            'docs/intents.md' => "x\n",
             'docs/agents.md' => "x\n",
             'docs/modeling-rules.md' => "x\n",
             '.claude/skills/tangible-ddd/SKILL.md' => "x\n",

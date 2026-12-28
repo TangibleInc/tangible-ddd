@@ -64,6 +64,23 @@ class EventingConformanceTest extends TestCase {
     );
   }
 
+  public function test_vertical_handlers_and_self_handling_commands_but_not_aggregates(): void {
+    $dir = self::FIXTURES . '/slices';
+    $rows = IntegrationConformance::handler_raised_events($dir);
+    $files = array_map(static fn(array $row) => basename($row['file']), $rows);
+    sort($files);
+    $this->assertSame(['ContinueHandler.php', 'ContinuePage.php'], $files);
+  }
+
+  public function test_injected_publishers_are_reviewed_separately(): void {
+    $dir = self::FIXTURES . '/slices';
+    $rows = IntegrationConformance::direct_event_calls($dir);
+    $lines = array_column($rows, 'line');
+    sort($lines);
+    $this->assertSame([9, 10], $lines);
+    $this->assertSame([], IntegrationConformance::direct_event_calls($dir, [ 'Examples\\Team\\Signals' ]));
+  }
+
   public function test_allowlisted_class_is_covered(): void {
     $occurrences = IntegrationConformance::handler_raised_events(self::FIXTURES . '/handlers', [
       'TangibleDDD\\Tests\\Fakes\\EventingConformance\\Handlers\\Application\\CommandHandlers\\RescheduleRaisingHandler',
