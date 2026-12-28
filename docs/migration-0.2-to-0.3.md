@@ -861,7 +861,7 @@ arrives on the next request, through the existing migration trigger.
 - Recovery: a site that lost its framework tables but kept its options
   re-creates them after `<prefix>_ddd_schema_version` is deleted.
 
-## Unreleased (declared behaviours)
+## 0.9.5 (declared behaviours)
 
 - **`AttributedWorkflowHandler`, `#[Honours]`, `#[Behaviour]`, `Saga` and
   `BehaviourContract`** are new and opt-in
@@ -882,7 +882,7 @@ arrives on the next request, through the existing migration trigger.
   gets one attempt), so check active runs against the contract before the
   rollout and dispatch a refused run again after fixing it.
 
-### Unreleased follow-up — persisted Saga plans and strict workflow reads
+### Persisted Saga plans and strict workflow reads
 
 - Existing positional sequences and `ISagaBehaviour::no_phases()` remain
   supported. There is no schema change. Planned run configs reserve the
