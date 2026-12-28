@@ -4,13 +4,49 @@ declare(strict_types=1);
 
 namespace TangibleDDD\Symfony\Tests\Kernel;
 
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
+use TangibleDDD\Application\BehaviourWorkflows\AttributedWorkflowHandler;
+use TangibleDDD\Application\BehaviourWorkflows\Behaviour;
+use TangibleDDD\Application\BehaviourWorkflows\BehaviourContract;
+use TangibleDDD\Application\BehaviourWorkflows\Honours;
 use TangibleDDD\Domain\BehaviourWorkflow;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
+use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourTypes;
 use TangibleDDD\Domain\ValueObjects\Behaviours\IBehaviourTypes;
 use TangibleDDD\Runtime\HostDefaults;
+use TangibleDDD\Symfony\DependencyInjection\Compiler\BehaviourTypePass;
 use TangibleDDD\Symfony\Tests\Kernel\App\Workflows\DigestStepConfig;
 use TangibleDDD\Symfony\Tests\Support\Fixtures\StopBehaviourConfig;
+
+final class DigestVocabulary {
+  public const TYPES = [
+    ['sf_stop', StopBehaviourConfig::class],
+    ['sfk_digest_step', DigestStepConfig::class],
+  ];
+}
+
+/** Compiled, never built. */
+#[Honours(DigestVocabulary::class)]
+final class DigestHandler extends AttributedWorkflowHandler {
+  #[Behaviour]
+  protected function stop(StopBehaviourConfig $config): BehaviourExecutionResult { throw new \LogicException('unused'); }
+  #[Behaviour]
+  protected function digest(DigestStepConfig $config): BehaviourExecutionResult { throw new \LogicException('unused'); }
+  protected function get_workflows(\TangibleDDD\Application\Commands\ICommand $command): array { return []; }
+  protected function generate_work_items(BehaviourWorkflow $workflow, BaseBehaviourConfig $config): \TangibleDDD\Domain\ValueObjects\Behaviours\WorkItemList { throw new \LogicException('unused'); }
+  protected function reschedule(BehaviourWorkflow $workflow, int $delay_seconds): void {}
+}
+
+/** Claims StopBehaviourConfig's type. */
+final class RivalStopConfig extends BaseBehaviourConfig {
+  public function get_behaviour_type(): string { return 'sf_stop'; }
+
+  protected static function from_json_instance(\stdClass|array $rendered_data, ...$params): static {
+    return new static();
+  }
+}
 
 /**
  * W2 (TXP process-kernel demands): behaviour config types are registered at
@@ -54,6 +90,23 @@ final class BehaviourTypesTest extends KernelTestBase {
     } finally {
       BaseBehaviourConfig::reset_types_for_tests();
     }
+  }
+
+  /** Discovery and a handler's declaration are two sources for one map; a consumer test compares them. */
+  public function test_a_handlers_declaration_agrees_with_the_discovered_types(): void {
+    $contract = BehaviourContract::compile(DigestHandler::class);
+
+    self::assertEquals(self::getContainer()->getParameter('tangible_ddd.behaviour_types'), $contract->types);
+    $contract->assert_registered();
+  }
+
+  public function test_two_classes_for_one_type_fail_compilation(): void {
+    $container = new ContainerBuilder();
+    $container->setParameter('tangible_ddd.behaviour_config_classes', [StopBehaviourConfig::class, RivalStopConfig::class]);
+
+    $this->expectException(InvalidArgumentException::class);
+    $this->expectExceptionMessage('Behaviour type "sf_stop" is claimed by both ' . StopBehaviourConfig::class . ' and ' . RivalStopConfig::class);
+    (new BehaviourTypePass())->process($container);
   }
 
   public function test_a_stored_workflow_reads_back_without_its_handler(): void {
