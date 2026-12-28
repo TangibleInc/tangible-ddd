@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace TangibleDDD\Core\Tests\Unit\BehaviourWorkflows;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use TangibleDDD\Application\Commands\ICommand;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\CorrectionConfig;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ForeignConfig;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ImperativeReporting;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\Journal;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\JournaledItems;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\JournaledRuns;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\NoticeConfig;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ResendConfig;
+use TangibleDDD\Domain\BehaviourWorkflow;
+use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
+use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
+use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionStatus;
+use TangibleDDD\Runtime\HostDefaults;
+
+require_once dirname(__DIR__) . '/Fixtures/Workflow/WorkflowFixtures.php';
+require_once dirname(__DIR__) . '/Fixtures/Workflow/ReportingFixtures.php';
+
+/**
+ * The run lifecycle seen from outside: which effects, saves and schedules
+ * happen, in what order, and what a fresh process does with the stored row.
+ * Every handler in handlers() has the same phase bodies, so a new way of
+ * dispatching them has to pass this file unchanged.
+ */
+final class WorkflowLifecycleTest extends TestCase {
+
+  private Journal $journal;
+  private JournaledRuns $runs;
+  private JournaledItems $items;
+
+  protected function setUp(): void {
+    HostDefaults::reset_for_tests();
+    BaseBehaviourConfig::reset_types_for_tests();
+    foreach ([NoticeConfig::class, ResendConfig::class, CorrectionConfig::class, ForeignConfig::class] as $class) {
+      BaseBehaviourConfig::register_type((new $class())->get_behaviour_type(), $class);
+    }
+    $this->journal = new Journal();
+    $this->runs = new JournaledRuns($this->journal);
+    $this->items = new JournaledItems();
+  }
+
+  protected function tearDown(): void {
+    BaseBehaviourConfig::reset_types_for_tests();
+    HostDefaults::reset_for_tests();
+  }
+
+  /** @return iterable<string, array{class-string}> */
+  public static function handlers(): iterable {
+    yield 'imperative' => [ImperativeReporting::class];
+  }
+
+  /** A handler as a new process would build it: only the stores survive. */
+  private function fresh(string $handler): object {
+    return $handler::on($this->runs, $this->items, $this->journal);
+  }
+
+  /** @param list<BaseBehaviourConfig> $configs */
+  private static function run_of(array $configs, array $results = [], int $phase = 1): BehaviourWorkflow {
+    return new BehaviourWorkflow(null, 7, 'request', $configs, $results, 0, $phase, meta: ['attempt_id' => 3]);
+  }
+
+  private static function command(): ICommand {
+    return new class implements ICommand {
+      public function send(): mixed { throw new \LogicException('handled directly'); }
+    };
+  }
+
+  #[DataProvider('handlers')]
+  public function test_the_first_run_executes_and_its_siblings_are_only_scheduled(string $handler): void {
+    $reporting = $this->fresh($handler);
+    $second = self::run_of([new NoticeConfig()]);
+    $this->runs->save($second);
+    $this->journal->lines = [];
+    $reporting->answer = [self::run_of([new NoticeConfig()]), $second];
+
+    $reporting->handle(self::command());
+
+    self::assertSame(['save-run#2', 'notice:42:42', 'save-run#2', 'schedule#1+0'], $this->journal->lines);
+  }
+
+  #[DataProvider('handlers')]
+  public function test_a_fact_start_saves_once_then_runs(string $handler): void {
+    $reporting = $this->fresh($handler);
+    $run = self::run_of([new NoticeConfig()]);
+
+    $reporting->save_ignited($run);
+    self::assertSame(['save-run#1'], $this->journal->lines);
+    $reporting->start_ignited($run);
+
+    self::assertSame(['save-run#1', 'notice:42:42', 'save-run#1'], $this->journal->lines);
+    self::assertTrue($this->runs->get_by_id(1)->is_complete());
+  }
+
+  #[DataProvider('handlers')]
+  public function test_a_timer_wait_is_scheduled_once_and_the_wake_resends_once(string $handler): void {
+    $reporting = $this->fresh($handler);
+    $reporting->answer = [self::run_of([new ResendConfig(120)])];
+    $reporting->handle(self::command());
+
+    $waiting = $this->runs->get_by_id(1);
+    self::assertSame(['schedule#1+120'], $this->journal->only('schedule', 'resend'));
+    self::assertSame([0, 1], [$waiting->get_current_idx(), $waiting->get_current_phase()], 'waiting does not advance');
+
+    $this->fresh($handler)->redeliver(1);
+    self::assertSame(['schedule#1+120'], $this->journal->only('schedule', 'resend'), 'a dispatch that is not a wake changes nothing');
+
+    $this->fresh($handler)->wake(1);
+    self::assertSame(['schedule#1+120', 'resend:phase2:after-phase1-completed'], $this->journal->only('schedule', 'resend'));
+    self::assertTrue($this->runs->get_by_id(1)->is_complete());
+  }
+
+  #[DataProvider('handlers')]
+  public function test_an_external_wait_primes_once_and_continues_in_the_next_phase(string $handler): void {
+    $reporting = $this->fresh($handler);
+    $reporting->answer = [self::run_of([new CorrectionConfig(), new NoticeConfig()])];
+    $reporting->handle(self::command());
+
+    self::assertSame(['ask', 'prime'], $this->journal->only('ask', 'prime', 'resend', 'tell', 'notice', 'schedule'));
+    self::assertSame(2, $this->runs->get_by_id(1)->get_current_phase());
+
+    $this->fresh($handler)->wake(1);
+
+    self::assertSame(
+      ['ask', 'prime', 'resend:phase3:after-phase2-completed', 'tell', 'notice:42:42'],
+      $this->journal->only('ask', 'prime', 'resend', 'tell', 'notice', 'schedule'),
+    );
+    $done = $this->runs->get_by_id(1);
+    self::assertTrue($done->is_complete());
+    self::assertSame([4, 3, 2, 2, 1], self::phases($done->get_behaviour_results()[0]), 'newest first');
+  }
+
+  /**
+   * Until 2026 a consumer's own engine advanced the phase on a waiting
+   * result and kept no work items, so its waiting rows rest one phase later
+   * than ours. They have to resume as they are.
+   */
+  #[DataProvider('handlers')]
+  public function test_a_row_that_rests_one_phase_past_its_wait_resumes_without_waiting_again(string $handler): void {
+    $resend = new ResendConfig();
+    $correction = new CorrectionConfig();
+    $this->runs->seed(self::run_of([$resend], [self::waiting($resend, 1)], 2));
+    $this->runs->seed(self::run_of([$correction], [self::waiting($correction, 2)], 3));
+
+    $this->fresh($handler)->wake(1);
+    $this->fresh($handler)->wake(2);
+
+    self::assertSame(
+      ['resend:phase2:after-phase1-waiting', 'resend:phase3:after-phase2-waiting', 'tell'],
+      $this->journal->only('ask', 'prime', 'resend', 'tell', 'schedule'),
+    );
+    self::assertTrue($this->runs->get_by_id(1)->is_complete());
+    self::assertTrue($this->runs->get_by_id(2)->is_complete());
+  }
+
+  /** Such a row has no waiting item to hold it back: any dispatch is a wake. */
+  #[DataProvider('handlers')]
+  public function test_a_row_that_rests_past_its_wait_runs_on_any_dispatch(string $handler): void {
+    $resend = new ResendConfig();
+    $this->runs->seed(self::run_of([$resend], [self::waiting($resend, 1)], 2));
+
+    $this->fresh($handler)->redeliver(1);
+
+    self::assertSame(['resend:phase2:after-phase1-waiting'], $this->journal->only('resend', 'schedule'));
+  }
+
+  #[DataProvider('handlers')]
+  public function test_a_partial_failure_forks_only_the_failed_item_from_phase_one_of_index_zero(string $handler): void {
+    $reporting = $this->fresh($handler);
+    $reporting->failing = ['b'];
+    $reporting->answer = [self::run_of([new ResendConfig(), new NoticeConfig(['a', 'b'])])];
+    $reporting->handle(self::command());
+    $next = $this->fresh($handler);
+    $next->failing = ['b'];
+    $next->wake(1);
+
+    self::assertSame(['schedule#1+120', 'schedule#2+30'], $this->journal->only('schedule'));
+    $child = $this->runs->get_by_id(2);
+    self::assertSame(1, $child->get_root_workflow_id());
+    self::assertSame(['attempt_id' => 3], $child->get_all_meta());
+    self::assertCount(1, $child->get_behaviour_configs());
+    self::assertSame([0, 1], [$child->get_current_idx(), $child->get_current_phase()]);
+    $moved = $this->items->get_for_step(2, 0, 1);
+    self::assertCount(1, $moved);
+    self::assertSame(['b', 0, ['seed' => 'b']], [$moved[0]->item_key, $moved[0]->attempts, $moved[0]->payload]);
+
+    $this->fresh($handler)->redeliver(2);
+    self::assertSame(['notice:a:a', 'notice:b:b', 'notice:b:b'], $this->journal->only('notice'));
+    self::assertTrue($this->runs->get_by_id(2)->is_complete());
+  }
+
+  #[DataProvider('handlers')]
+  public function test_a_failed_step_is_scheduled_again_and_never_advances(string $handler): void {
+    $reporting = $this->fresh($handler);
+    $reporting->failing = ['42'];
+    $reporting->answer = [self::run_of([new NoticeConfig()])];
+
+    $reporting->handle(self::command());
+
+    $run = $this->runs->get_by_id(1);
+    self::assertSame(['save-run#1', 'notice:42:42', 'save-run#1', 'schedule#1+5'], $this->journal->lines);
+    self::assertSame([0, 1, true], [$run->get_current_idx(), $run->get_current_phase(), $run->is_active()]);
+  }
+
+  private static function waiting(BaseBehaviourConfig $config, int $phase): BehaviourExecutionResult {
+    return BehaviourExecutionResult::builder($config, $phase)(true, 'waiting', BehaviourExecutionStatus::waiting);
+  }
+
+  /** @return list<int> */
+  private static function phases(BehaviourExecutionResult $result): array {
+    return [$result->phase, ...array_map(static fn (BehaviourExecutionResult $r) => $r->phase, $result->history)];
+  }
+}

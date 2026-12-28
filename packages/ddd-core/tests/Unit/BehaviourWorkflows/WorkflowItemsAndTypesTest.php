@@ -256,6 +256,20 @@ final class WorkflowItemsAndTypesTest extends TestCase {
     BaseBehaviourConfig::class_for_type('w5_leak');
   }
 
+  /** Two configs claiming one type: the later registration silently wins, in either registry. */
+  public function test_a_second_class_for_a_type_replaces_the_first_without_a_warning(): void {
+    BaseBehaviourConfig::register_type('w5_grant', GrantConfig::class);
+    BaseBehaviourConfig::register_type('w5_grant', OtherGrantConfig::class);
+    self::assertInstanceOf(OtherGrantConfig::class, BaseBehaviourConfig::from_json('{"type":"w5_grant"}'), 'the include-time fallback');
+
+    $types = new BehaviourTypes();
+    HostDefaults::provide(IBehaviourTypes::class, $types);
+    self::assertSame(OtherGrantConfig::class, BaseBehaviourConfig::class_for_type('w5_grant'), 'the survivor is handed over');
+
+    BaseBehaviourConfig::register_type('w5_grant', GrantConfig::class);
+    self::assertSame(GrantConfig::class, $types->find('w5_grant'), 'the host registry');
+  }
+
   public function test_an_unknown_type_still_throws_invalid_argument(): void {
     HostDefaults::provide(IBehaviourTypes::class, new BehaviourTypes());
 
