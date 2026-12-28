@@ -860,3 +860,24 @@ arrives on the next request, through the existing migration trigger.
   wiring through `boot()` needs no change.
 - Recovery: a site that lost its framework tables but kept its options
   re-creates them after `<prefix>_ddd_schema_version` is deleted.
+
+## Unreleased (declared behaviours)
+
+- **`AttributedWorkflowHandler`, `#[Honours]`, `#[Behaviour]`, `Saga` and
+  `BehaviourContract`** are new and opt-in
+  ([ADR 0023](adr/0023-a-handler-declares-the-behaviours-it-executes.md),
+  [declared behaviours](declared-behaviours.md)).
+- **`WorkflowHandler` gains a protected `validate_workflow(BehaviourWorkflow
+  $workflow): void`** that does nothing by default.
+- No schema change and no change to stored rows.
+- Consumer action: none, unless a `WorkflowHandler` subclass already has a
+  method named `validate_workflow`; rename it before this version is on the
+  box. Because the loader runs the newest copy process-wide, check every
+  co-hosted consumer, not only the one being deployed.
+- To adopt: release a consumer that uses the new classes only to boxes that
+  have this framework version, and keep that version installed while any
+  plugin uses them. A box that falls back to 0.9.4 fails to load the handler.
+- An adopted handler refuses a run it cannot honour instead of marking it
+  failed. The run stays active, but its wake is spent (a WordPress listener
+  gets one attempt), so check active runs against the contract before the
+  rollout and dispatch a refused run again after fixing it.

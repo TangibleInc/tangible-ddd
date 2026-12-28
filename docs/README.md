@@ -41,6 +41,7 @@ Three places explain *why*, and each kind of reason has one home:
 | [Consumer modules](consumer-modules.md) | Host/module lifecycle, separate-container bridge, routing, and process overlay |
 | [Consistency and recovery](consistency-and-recovery.md) | Failure cases, host guarantees and tests for contested writes, retries, effects and reconciliation |
 | [Eventing lanes](eventing-lanes.md) | The three raising lanes, reschedule-via-fact, the WorkflowHandler phase lock, and the replay-not-splice rule |
+| [Declared behaviours](declared-behaviours.md) | `AttributedWorkflowHandler`: a workflow handler's vocabulary, its coverage test, named saga phases, and moving an existing handler |
 | [Captured intents](intents.md) | Our entry points re-entered through foreign code inside an act: the capture window, and fulfilling or rejecting what it captured |
 | [DDDash v2 scope](dashboard/V2-OUTLINE.md) | Implemented unified trace, Aggregate Biography, consumer provenance, and explicit non-goals |
 | [Release and migration ledger](migration-0.2-to-0.3.md) | Version-by-version consumer changes; the old filename is retained for inbound links |
