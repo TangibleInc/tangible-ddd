@@ -204,7 +204,7 @@ still counts. The limit is wall-clock time from the moment the wait opened; a
 later answer with another limit or other events does not change it.
 
 Name every event class in `#[Awaits]` on the handler. An event that many
-subjects publish should be keyed (`IAwaitKeyed` on the event, `keyed()` here),
+subjects publish should be keyed (`Domain\Events\IAwaitKeyed` on the event, `keyed()` here),
 so an arrival is matched by an index and not by looking at every waiting run.
 On WordPress an event is heard under its own class only: name the class that is
 published, not a parent or an interface of it.

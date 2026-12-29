@@ -20,7 +20,7 @@ use TangibleDDD\IncorrectUsage;
  */
 final readonly class WaitingPhase {
 
-  /** @param \Closure(?IIntegrationEvent): Result $phase */
+  /** @param \Closure(?IIntegrationEvent): Result|\Closure(): Result $phase */
   public function __construct(private \Closure $phase) {}
 
   public function ask(?IIntegrationEvent $event = null): Result {

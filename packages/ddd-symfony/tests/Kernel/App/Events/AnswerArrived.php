@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace TangibleDDD\Symfony\Tests\Kernel\App\Events;
 
-use TangibleDDD\Application\Process\IAwaitKeyed;
 use TangibleDDD\Domain\Events\DomainEvent;
 use TangibleDDD\Domain\Events\IAnnouncesIntegration;
+use TangibleDDD\Domain\Events\IAwaitKeyed;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Domain\Events\IntegrationBehaviour;
 

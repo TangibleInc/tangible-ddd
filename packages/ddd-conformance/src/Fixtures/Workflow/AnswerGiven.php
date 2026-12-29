@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace TangibleDDD\Conformance\Fixtures\Workflow;
 
-use TangibleDDD\Application\Process\IAwaitKeyed;
+use TangibleDDD\Domain\Events\IAwaitKeyed;
 use TangibleDDD\Domain\Events\IntegrationEvent;
 
 /** Someone answered a WaitingReport: the event its runs wait for, keyed by who. */

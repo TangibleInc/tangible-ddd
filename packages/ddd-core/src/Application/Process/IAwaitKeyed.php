@@ -5,15 +5,10 @@ declare(strict_types=1);
 namespace TangibleDDD\Application\Process;
 
 /**
- * A fact that answers keyed awaits (D3): it reports the key a process minted
- * for it (a job id, a request ref; see LongProcess::step_ref()). A keyed
- * AwaitEvent / AwaitAll accepts the fact only when await_key() equals its
- * key, and the runner narrows the lookup with
- * IProcessStore::find_waiting_for($class, $key).
+ * The former name of TangibleDDD\Domain\Events\IAwaitKeyed. Implement that
+ * one: a domain event may not depend on the application layer (DDD-L1).
  *
- * Return null (or '') when this instance answers no keyed await.
+ * This name stays, because events released up to 0.9.5 implement it and
+ * AwaitAll::BY_AWAIT_KEY stores it with suspended processes.
  */
-interface IAwaitKeyed {
-
-  public function await_key(): ?string;
-}
+interface IAwaitKeyed extends \TangibleDDD\Domain\Events\IAwaitKeyed {}

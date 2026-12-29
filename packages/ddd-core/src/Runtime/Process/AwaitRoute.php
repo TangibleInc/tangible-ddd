@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace TangibleDDD\Runtime\Process;
 
-use TangibleDDD\Application\Process\IAwaitKeyed;
+use TangibleDDD\Domain\Events\IAwaitKeyed;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 
 /**

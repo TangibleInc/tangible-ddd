@@ -30,7 +30,7 @@ final class AwaitAll implements IAwaitMechanism, IRoutedAwait {
   public const TIMEOUT_FAIL = 'fail';
   public const TIMEOUT_PROCEED = 'proceed';
 
-  /** $key_by sentinel: the key is the fact's IAwaitKeyed::await_key(). */
+  /** $key_by sentinel: the key is the fact's IAwaitKeyed::await_key(). Stored with the process, so it keeps this interface's former name. */
   public const BY_AWAIT_KEY = [IAwaitKeyed::class, 'await_key'];
 
   /** @var class-string<IIntegrationEvent> */

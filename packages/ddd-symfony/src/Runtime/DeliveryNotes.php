@@ -6,7 +6,7 @@ namespace TangibleDDD\Symfony\Runtime;
 
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-use TangibleDDD\Application\Process\IAwaitKeyed;
+use TangibleDDD\Domain\Events\IAwaitKeyed;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Symfony\Persistence\DbalDeliveryLedger;
 

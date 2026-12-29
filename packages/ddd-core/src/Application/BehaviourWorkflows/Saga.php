@@ -44,9 +44,10 @@ final readonly class Saga {
 
   /**
    * A phase that waits for an event or a time: see WaitingPhase. It is asked
-   * again on every wake, so it must have no effects.
+   * again on every wake, so it must have no effects. A phase that does not
+   * look at the event may leave the parameter out.
    *
-   * @param \Closure(?IIntegrationEvent): Result $phase
+   * @param \Closure(?IIntegrationEvent): Result|\Closure(): Result $phase
    */
   public static function wait(\Closure $phase): WaitingPhase {
     return new WaitingPhase($phase);
