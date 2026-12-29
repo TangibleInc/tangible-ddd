@@ -10,7 +10,9 @@ use TangibleDDD\Infra\Persistence\ProcessRepository;
 use TangibleDDD\Runtime\Process\IProcessStore;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\Scheduling\IWakeupScheduler;
+use TangibleDDD\Tests\Fakes\FakePayload;
 use TangibleDDD\Tests\Integration\V8\Fakes\V8AwaitingProcess;
+use TangibleDDD\Tests\Integration\V8\Fakes\V8CheckpointProcess;
 use TangibleDDD\Tests\Integration\V8\Fakes\V8Fact;
 use TangibleDDD\WordPress\Adapter\WpdbProcessStore;
 use TangibleDDD\WordPress\Adapter\WpdbWakeupScheduler;
@@ -32,6 +34,7 @@ final class WpProcessWakeE2ETest extends V8TestCase {
     parent::setUp();
     $this->installV10();
     V8AwaitingProcess::$finished = 0;
+    V8CheckpointProcess::$undone = [];
     $this->runner = new ProcessRunner($this->config, new ProcessRepository($this->config));
     $this->runner->register_event(V8Fact::class);
     $runner = $this->runner;
@@ -79,6 +82,22 @@ final class WpProcessWakeE2ETest extends V8TestCase {
     self::assertSame('completed', $this->processStatus($id));
     self::assertSame(1, V8AwaitingProcess::$finished);
     self::assertSame('done', $this->intent("timeout:$id:0")['status']);
+  }
+
+  public function test_a_timeout_compensates_with_the_checkpoint_stored_on_the_row(): void {
+    $p = new V8CheckpointProcess(7);
+    $this->runner->start($p);
+    $id = (int) $p->get_id();
+    self::assertSame('suspended', $this->processStatus($id));
+
+    $this->runAction($this->pendingActions('ddd8it_await_timeout')[0]->id);
+
+    self::assertCount(1, V8CheckpointProcess::$undone, 'the completed step was compensated once');
+    [$checkpoint] = V8CheckpointProcess::$undone;
+    self::assertInstanceOf(FakePayload::class, $checkpoint);
+    self::assertSame(['reservation', 7], [$checkpoint->data, $checkpoint->counter]);
+    self::assertSame('failed', $this->processStatus($id));
+    self::assertSame('Await timed out', $this->wpdb->get_var("SELECT last_error FROM `{$this->table('long_processes')}` WHERE id = $id"));
   }
 
   public function test_a_stale_timeout_after_the_awaited_fact_is_a_no_op(): void {

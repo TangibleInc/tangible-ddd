@@ -27,6 +27,7 @@ use TangibleDDD\Core\Tests\Unit\Fixtures\Process\FactOrDeadlineProcess;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Process\Journal;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Process\KeyedJobProcess;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Process\NoRetryProcess;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Process\Note;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Process\ReadinessProcess;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Process\RetriedAwaitProcess;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Process\AsyncAnswerProcess;
@@ -626,6 +627,22 @@ final class ProcessRunnerWave4Test extends TestCase {
 
     self::assertSame(['async-answer:' . $ref], Journal::$steps);
     self::assertSame('completed', $this->store->status_of($p->get_id()));
+  }
+
+  public function test_a_checkpoint_reads_back_however_the_steps_json_was_decoded(): void {
+    $steps = new ProcessSteps(['a', 'b']);
+    $steps->record_checkpoint('a', new Note('kept', ['k' => ['x', 'y']]));
+
+    foreach ([true, false] as $assoc) {
+      $copy = ProcessSteps::from_json(json_decode((string) $steps->to_json(), $assoc));
+      $again = ProcessSteps::from_json(json_decode((string) $copy->to_json(), $assoc)); // saved once more by a later wake
+      foreach ([$copy, $again] as $restored) {
+        $checkpoint = $restored->checkpoint_for('a');
+        self::assertInstanceOf(Note::class, $checkpoint);
+        self::assertSame(['kept', ['k' => ['x', 'y']]], [$checkpoint->text, $checkpoint->items]);
+        self::assertNull($restored->checkpoint_for('b'));
+      }
+    }
   }
 
   public function test_new_step_state_round_trips_through_the_steps_json(): void {
