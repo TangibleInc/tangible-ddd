@@ -10,6 +10,10 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
 use Symfony\Component\DependencyInjection\Reference;
 use TangibleDDD\Application\BehaviourWorkflows\IStartsFromFact;
+use TangibleDDD\Application\BehaviourWorkflows\IWakesByCommand;
+use TangibleDDD\Application\BehaviourWorkflows\WaitingWorkflowCatalog;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowHandler;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Application\Process\Awaits;
 use TangibleDDD\Application\Process\LongProcess;
 use TangibleDDD\Application\Process\StartsOn;
@@ -36,6 +40,10 @@ use TangibleDDD\Symfony\Runtime\CompiledSubscriptionRegistry;
  *   subscriber (IGNITION), id `{prefix}/workflow-ignition:{class}@{fact}`,
  *   deduped by the workflow ignition ledger. Like listeners, the workflow
  *   service is built at the first matching delivery.
+ * - Behaviour workflows whose runs wait (IWakesByCommand, autoconfigured):
+ *   each #[Awaits(E)] is one subscriber per fact and consumer (RESUME), id
+ *   `{prefix}/workflow-wait@{fact}`. It schedules wakes and builds no handler.
+ *   The handler service gets its consumer's WorkflowWaits through use_waits().
  *
  * The specs feed `tangible_ddd.subscriptions` (CompiledSubscriptionRegistry,
  * which builds each Subscriber through the core SubscriptionRegistrar) and
@@ -127,6 +135,27 @@ final class SubscriptionMapPass implements CompilerPassInterface {
         $groups[$g]['specs'][] = CompiledSubscriptionRegistry::workflow_spec($id, $class, $event, (string) $consumers[$g]['prefix']);
       }
       $groups[$g]['refs'][$id] = new Reference($id);
+    }
+
+    // Handlers whose runs wait (Saga::wait()): the consumer's waits go into the
+    // service, and each #[Awaits] event gets one subscriber per consumer.
+    foreach (array_keys($container->findTaggedServiceIds(WaitingWorkflowCatalog::TAG)) as $id) {
+      $class = $bag->resolveValue($container->getDefinition($id)->getClass() ?? $id);
+      if (!is_string($class) || !is_subclass_of($class, IWakesByCommand::class) || !is_subclass_of($class, WorkflowHandler::class)) {
+        throw new InvalidArgumentException("Service \"$id\" is tagged " . WaitingWorkflowCatalog::TAG . ' but is not a ' . WorkflowHandler::class . ' that implements ' . IWakesByCommand::class . '.');
+      }
+      $g = self::owner($class, $consumers);
+      $container->getDefinition($id)->addMethodCall('use_waits', [new Reference(self::id($consumers[$g], 'workflow_waits'))]);
+      foreach (WorkflowWaits::events_of($class) as $event) {
+        if (!is_a($event, IIntegrationEvent::class, true)) {
+          throw new InvalidArgumentException("$class #[Awaits($event)]: $event must implement IIntegrationEvent.");
+        }
+        $spec = CompiledSubscriptionRegistry::workflow_wait_spec($class, $event, (string) $consumers[$g]['prefix']);
+        if (!isset($groups[$g]['seen'][$spec['id']])) {
+          $groups[$g]['seen'][$spec['id']] = true;
+          $groups[$g]['specs'][] = $spec;
+        }
+      }
     }
 
     $extra = $container->hasParameter('tangible_ddd.facts') ? (array) $container->getParameter('tangible_ddd.facts') : [];

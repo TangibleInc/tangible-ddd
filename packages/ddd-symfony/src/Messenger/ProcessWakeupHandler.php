@@ -8,6 +8,8 @@ use Doctrine\DBAL\Exception\ConnectionException;
 use Doctrine\DBAL\Exception\RetryableException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use TangibleDDD\Application\BehaviourWorkflows\RunInterrupted;
+use TangibleDDD\Application\BehaviourWorkflows\WaitStillOpen;
 use TangibleDDD\Infra\Exceptions\LockingException;
 use TangibleDDD\Runtime\IClock;
 use TangibleDDD\Runtime\Lock\LockNotAcquired;
@@ -26,7 +28,7 @@ use TangibleDDD\Symfony\Runtime\Wakeup\IProcessWakeTarget;
  *
  * Failures never reach Messenger's retry (the intent row owns the budget):
  * - retryable (lock contention, a lost version fence, a transient DBAL
- *   error): retry_later() with 2 s x 2^n backoff capped at 300 s; from the
+ *   error, any failure of a workflow wake whose wait is still open): retry_later() with 2 s x 2^n backoff capped at 300 s; from the
  *   10th failed attempt on the intent is exhausted for the operator AND
  *   still retried every 300 s (WakeRetryPolicy: a wake is never dropped);
  * - anything else: the intent is exhausted at once, kept with its error for
@@ -114,6 +116,10 @@ final class ProcessWakeupHandler {
   }
 
   private static function isRetryable(\Throwable $e): bool {
+    // A workflow wake says itself whether repeating it is safe, whatever caused the failure.
+    if ($e instanceof WaitStillOpen || $e instanceof RunInterrupted) {
+      return $e instanceof WaitStillOpen;
+    }
     for ($t = $e; $t !== null; $t = $t->getPrevious()) {
       if ($t instanceof LockNotAcquired || $t instanceof LockingException || $t instanceof ConcurrentProcessModification
         || $t instanceof RetryableException || $t instanceof ConnectionException) {

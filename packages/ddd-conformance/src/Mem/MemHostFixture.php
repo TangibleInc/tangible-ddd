@@ -8,6 +8,7 @@ use League\Tactician\CommandBus;
 use League\Tactician\Middleware;
 use Psr\Log\LoggerInterface;
 use TangibleDDD\Application\BehaviourWorkflows\IWorkflowIgnitionLedger;
+use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowIgniter;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Application\Correlation\CorrelationMiddleware;
@@ -48,7 +49,7 @@ use TangibleDDD\Conformance\Support\WakeHandoffFaults;
 use TangibleDDD\Conformance\TransportedFact;
 use TangibleDDD\Conformance\WorkerRun;
 use TangibleDDD\Conformance\WorkflowHost;
-use TangibleDDD\Conformance\WorkItemHost;
+use TangibleDDD\Conformance\WorkflowWaitHost;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Domain\Repositories\IBehaviourWorkflowRepository;
 use TangibleDDD\Domain\Repositories\IWorkItemRepository;
@@ -106,6 +107,7 @@ use TangibleDDD\Testing\InMemoryTransactional;
 use TangibleDDD\Testing\InMemoryTransactionBoundary;
 use TangibleDDD\Testing\InMemoryTransport;
 use TangibleDDD\Testing\InMemoryWakeupScheduler;
+use TangibleDDD\Testing\InMemoryWorkflowWaitStore;
 use TangibleDDD\Testing\RecordingFactObserver;
 use TangibleDDD\Testing\RecordingSignalDispatcher;
 
@@ -135,7 +137,7 @@ use TangibleDDD\Testing\RecordingSignalDispatcher;
  *
  * "Fresh schema" on mem is a fresh object graph built in set_up().
  */
-class MemHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, RelayRace, StatementErrors, ProcessDecodeFaults, EffectStateHost, WorkflowHost, WorkItemHost {
+class MemHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, RelayRace, StatementErrors, ProcessDecodeFaults, EffectStateHost, WorkflowHost, WorkflowWaitHost {
 
   public const START = '2026-10-01T00:00:00Z';
   public const CONSUMER_PREFIX = 'conformance';
@@ -170,6 +172,7 @@ class MemHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, Pr
   protected InMemoryWorkflowIgnitionLedger $ignitions;
   protected InMemoryWorkflowRepository $workflows;
   protected InMemoryWorkItemRepository $work_items;
+  protected InMemoryWorkflowWaitStore $wait_store;
 
   /** @var array<int, MemProcessWorker> */
   protected array $workers = [];
@@ -241,6 +244,7 @@ class MemHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, Pr
     $this->ignitions = new InMemoryWorkflowIgnitionLedger($this->clock);
     $this->workflows = new InMemoryWorkflowRepository();
     $this->work_items = new InMemoryWorkItemRepository();
+    $this->wait_store = new InMemoryWorkflowWaitStore();
     $this->workers = [];
     $this->starts = [];
     $this->awaits = [];
@@ -256,6 +260,7 @@ class MemHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, Pr
     $this->boundary->enlist($this->ignitions);
     $this->boundary->enlist($this->workflows);
     $this->boundary->enlist($this->work_items);
+    $this->boundary->enlist($this->wait_store);
 
     HostDefaults::provide(LoggerInterface::class, $this->logger);
     HostDefaults::provide(IInfrastructureSignalDispatcher::class, $this->signals);
@@ -673,6 +678,12 @@ class MemHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, Pr
 
   public function work_items(): IWorkItemRepository {
     return $this->work_items;
+  }
+
+  // ── WorkflowWaitHost ─────────────────────────────────────────────────────
+
+  public function wait_store(): IWorkflowWaitStore {
+    return $this->wait_store;
   }
 
   // ── ProcessDecodeFaults (CR-W4C4-3) ──────────────────────────────────────

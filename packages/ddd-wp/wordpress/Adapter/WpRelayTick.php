@@ -38,7 +38,8 @@ use TangibleDDD\Runtime\SystemClock;
  * 4. The stranded scan (WpStrandedScan) over the framework process table.
  *
  * Steps 2 and 4 run only on a schema v10 consumer with the framework
- * ProcessRepository. Each step's failure is caught and reported; one
+ * ProcessRepository; step 2 also on any schema v12 consumer, whose parked
+ * workflow runs have wakes of their own. Each step's failure is caught and reported; one
  * step never blocks the next.
  */
 final class WpRelayTick {
@@ -87,6 +88,11 @@ final class WpRelayTick {
         $wakeups = $scheduler;
         $stranded = new WpStrandedScan($config, new WpdbProcessStore($processes, $config, $clock), $scheduler, $clock);
       }
+    }
+    if ($wakeups === null && WpSchema::is_v12($config)) {
+      // Parked workflow runs have wakes too, also for a consumer without processes.
+      $scheduler = HostDefaults::for(IWakeupScheduler::class, $config);
+      $wakeups = $scheduler instanceof WpdbWakeupScheduler ? $scheduler : null;
     }
 
     return new self($config, $relay, $portForm, $wakeups, $stranded, $clock, $v10);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TangibleDDD\WordPress\Adapter;
 
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\IClock;
@@ -31,6 +32,9 @@ use TangibleDDD\Runtime\SystemClock;
  *                 (enqueued async when due now or earlier, as 0.6 did)
  * - ResumeRetry → `{prefix}_ddd_wakeup`       ['key' => idempotency key]
  *                 (no 0.6 callback: lost on rollback, like redeliveries)
+ * - Continue of a workflow wait (no process id, key `wait:…`)
+ *               → `{prefix}_ddd_workflow_wake` ['key' => idempotency key]
+ *                 (no callback before schema v12: such a run stays parked)
  * - Deliver     → IncorrectUsage: wp handler retries go through the
  *                 `{prefix}_ddd_redeliver` hook (WpLedgeredDelivery), not intents.
  *
@@ -397,6 +401,20 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
     $this->fail("$match AND status = 'firing'", $error, $terminal, 'finish_key');
   }
 
+  /**
+   * finish_key() for a wake that must not be tried again by itself: the row
+   * is `exhausted` at once, whatever is left of its budget, so the operator
+   * sees it and rearm() is the only way on.
+   */
+  public function exhaust_key(string $idempotencyKey, string $error): void {
+    $db = self::db();
+    $this->write($db->prepare(
+      "UPDATE `{$this->table()}` SET status = 'exhausted', attempts = attempts + 1, last_error = %s, claim_token = NULL, locked_until = NULL, updated_at = %s
+       WHERE idempotency_key = %s AND status = 'firing'",
+      $error, $this->stamp(), $idempotencyKey
+    ), 'exhaust_key');
+  }
+
   /** The live (pending or firing) intents of a process. */
   public function has_live_intent(int $processId): bool {
     $db = self::db();
@@ -423,6 +441,9 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
   public function projection(WakeupIntent $i): array {
     if ($i->kind === WakeKind::Deliver) {
       throw new \TangibleDDD\IncorrectUsage("Wake kind deliver is not an intent on WordPress: handler retries use the {$this->config->hook('ddd_redeliver')} hook");
+    }
+    if (WorkflowWaits::is_wake($i)) {
+      return [$this->config->hook('ddd_workflow_wake'), ['key' => $i->key]];
     }
     if ($i->process_id === null) {
       throw new \InvalidArgumentException("Wakeup {$i->key} has no process id");

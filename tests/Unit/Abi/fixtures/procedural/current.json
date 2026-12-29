@@ -615,6 +615,20 @@
                 }
             ]
         },
+        "TangibleDDD\\WordPress\\install_behaviour_workflow_wait_tables": {
+            "file": "tables.php",
+            "byRef": false,
+            "returnType": "void",
+            "params": [
+                {
+                    "name": "config",
+                    "type": "TangibleDDD\\Infra\\IDDDConfig",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
         "TangibleDDD\\WordPress\\install_command_audit_table": {
             "file": "tables.php",
             "byRef": false,
@@ -1082,6 +1096,41 @@
             "returnType": "void",
             "params": []
         },
+        "TangibleDDD\\WordPress\\register_waiting_workflows": {
+            "file": "hooks.php",
+            "byRef": false,
+            "returnType": "void",
+            "params": [
+                {
+                    "name": "config",
+                    "type": "TangibleDDD\\Infra\\IDDDConfig",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                },
+                {
+                    "name": "handlers",
+                    "type": "array",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
+        "TangibleDDD\\WordPress\\register_workflow_wait_hooks": {
+            "file": "hooks.php",
+            "byRef": false,
+            "returnType": "void",
+            "params": [
+                {
+                    "name": "config",
+                    "type": "TangibleDDD\\Infra\\IDDDConfig",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
         "TangibleDDD\\WordPress\\release_lock": {
             "file": "locking.php",
             "byRef": false,
@@ -1354,6 +1403,20 @@
                 }
             ]
         },
+        "TangibleDDD\\WordPress\\waiting_workflows_of": {
+            "file": "hooks.php",
+            "byRef": false,
+            "returnType": "array",
+            "params": [
+                {
+                    "name": "container",
+                    "type": "object",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
         "TangibleDDD\\WordPress\\wire_module": {
             "file": "modules.php",
             "byRef": false,
@@ -1437,10 +1500,24 @@
                     "variadic": false
                 }
             ]
+        },
+        "TangibleDDD\\WordPress\\workflow_waits_enabled": {
+            "file": "hooks.php",
+            "byRef": false,
+            "returnType": "bool",
+            "params": [
+                {
+                    "name": "config",
+                    "type": "TangibleDDD\\Infra\\IDDDConfig",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
         }
     },
     "constants": {
-        "TangibleDDD\\WordPress\\DDD_SCHEMA_VERSION": "11",
+        "TangibleDDD\\WordPress\\DDD_SCHEMA_VERSION": "12",
         "TangibleDDD\\WordPress\\TABLES_INSTALLED_ACTION": "'tangible_ddd_tables_installed'"
     }
 }

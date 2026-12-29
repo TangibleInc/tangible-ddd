@@ -130,6 +130,9 @@ function wire_module(string $host_prefix, string $namespace_root): void {
   if ($runner !== null) {
     register_process_entries($module->config(), $runner, $remaining);
   }
+  if( workflow_waits_enabled($module->config()) ) {
+    register_waiting_workflows($module->config(), waiting_workflows_of($container));
+  }
 
   $state['boots'][$namespace_root]['wired'] = true;
 }

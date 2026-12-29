@@ -23,6 +23,7 @@ function install_tables(IDDDConfig $config): void {
   install_behaviour_workflow_tables($config);
   install_behaviour_workflow_meta_table($config);
   install_behaviour_workflow_item_tables($config);
+  install_behaviour_workflow_wait_tables($config);
   install_wakeups_table($config);
   install_delivery_ledger_table($config);
 }
@@ -453,6 +454,52 @@ function install_behaviour_workflow_item_tables(IDDDConfig $config): void {
   ) $charset";
 
   dbDelta($sql);
+}
+
+/**
+ * Install what parked workflow runs wait for (schema v12): one row per wait,
+ * and one route per awaited event class and key.
+ *
+ * open_workflow_id repeats workflow_id while the wait is open and is NULL
+ * afterwards, so the UNIQUE key allows one open wait per run and any number
+ * of finished ones. route_key is sha1("{event class}\0{await key}"): exact,
+ * whatever the collation, and short enough to index.
+ */
+function install_behaviour_workflow_wait_tables(IDDDConfig $config): void {
+  global $wpdb;
+
+  $waits = $config->table('behaviour_workflow_waits');
+  $routes = $config->table('behaviour_workflow_wait_routes');
+  $charset = $wpdb->get_charset_collate();
+
+  dbDelta("CREATE TABLE $waits (
+    id CHAR(32) NOT NULL,
+    PRIMARY KEY  (id),
+    workflow_id BIGINT UNSIGNED NOT NULL,
+    open_workflow_id BIGINT UNSIGNED NULL,
+    state VARCHAR(16) NOT NULL DEFAULT 'open',
+    settled_by VARCHAR(191) NULL,
+    handler VARCHAR(255) NOT NULL,
+    behaviour_idx INT UNSIGNED NOT NULL,
+    phase INT UNSIGNED NOT NULL,
+    awaited LONGTEXT NOT NULL,
+    goes_on TINYINT(1) NOT NULL DEFAULT 0,
+    due_at DATETIME NULL,
+    opened_at DATETIME NOT NULL,
+    correlation_id VARCHAR(64) NULL,
+    blog_id BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    UNIQUE KEY uniq_open_workflow (open_workflow_id),
+    KEY idx_workflow (workflow_id)
+  ) $charset");
+
+  dbDelta("CREATE TABLE $routes (
+    wait_id CHAR(32) NOT NULL,
+    route_key CHAR(40) NOT NULL,
+    PRIMARY KEY  (wait_id,route_key),
+    event_class VARCHAR(255) NOT NULL,
+    await_key VARCHAR(255) NOT NULL DEFAULT '',
+    KEY idx_route (route_key)
+  ) $charset");
 }
 
 /**

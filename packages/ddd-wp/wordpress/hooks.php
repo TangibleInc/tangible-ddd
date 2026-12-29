@@ -128,8 +128,8 @@ function register_hooks(IDDDConfig $config, callable $di_getter, ?string $label 
   // trigger at init:3, so whatever was skipped is wired once the tables
   // are installed (TABLES_INSTALLED_ACTION), in the same request: the
   // first fact on a fresh install already ignites its #[StartsOn] process.
-  $processes = $outbox = false;
-  $wire = static function () use ($config, $di_getter, &$processes, &$outbox): bool {
+  $processes = $outbox = $waits = false;
+  $wire = static function () use ($config, $di_getter, &$processes, &$outbox, &$waits): bool {
     if (!$processes && processes_enabled($config)) {
       $processes = true;
       register_process_hooks($config, $di_getter);
@@ -154,7 +154,12 @@ function register_hooks(IDDDConfig $config, callable $di_getter, ?string $label 
       $outbox = true;
       register_outbox_hooks($config, $di_getter);
     }
-    return $processes && $outbox;
+    if( !$waits && workflow_waits_enabled($config) ) {
+      $waits = true;
+      register_workflow_wait_hooks($config);
+      register_waiting_workflows($config, waiting_workflows_of($di_getter()));
+    }
+    return $processes && $outbox && $waits;
   };
 
   if (!$wire()) {
@@ -291,6 +296,59 @@ function register_process_hooks(IDDDConfig $config, callable $di_getter): void {
       throw $e;
     }
   }, 10, 1);
+}
+
+/** Whether this consumer's tables can keep what a workflow run waits for (schema v12). */
+function workflow_waits_enabled(IDDDConfig $config): bool {
+  return ddd_schema_at_least($config, \TangibleDDD\WordPress\Adapter\WpSchema::V12);
+}
+
+/**
+ * Register the hook that wakes parked workflow runs, once per consumer. The
+ * wake sends the consumer's own command, so it needs no container here.
+ */
+function register_workflow_wait_hooks(IDDDConfig $config): void {
+  // The parameter name matches the action's args key, as for ddd_wakeup.
+  add_action($config->hook('ddd_workflow_wake'), static function(string $key) use ($config): void {
+    try {
+      \TangibleDDD\WordPress\Adapter\WpWakeBracket::workflow_wake($config, $key);
+    } catch( \Throwable $e ) {
+      error_log(sprintf('[%s-workflow] Wake %s failed: %s', $config->prefix(), $key, $e->getMessage()));
+      throw $e;
+    }
+  }, 10, 1);
+}
+
+/**
+ * Subscribe to the events these handlers' runs may wait for (#[Awaits]).
+ *
+ * @param list<class-string<\TangibleDDD\Application\BehaviourWorkflows\IWakesByCommand>> $handlers
+ */
+function register_waiting_workflows(IDDDConfig $config, array $handlers): void {
+  if( $handlers === [] ) {
+    return;
+  }
+  $waits = \TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits::of_host($config);
+  $registry = \TangibleDDD\Runtime\HostDefaults::get(\TangibleDDD\Runtime\Delivery\ISubscriptionRegistry::class);
+  if( $waits !== null && $registry !== null ) {
+    $waits->register($registry, ...$handlers);
+  }
+}
+
+/**
+ * The container's handlers whose runs can wait: the compiled catalogue, or the
+ * tags of a consumer that keeps its ContainerBuilder.
+ *
+ * @return list<class-string<\TangibleDDD\Application\BehaviourWorkflows\IWakesByCommand>>
+ */
+function waiting_workflows_of(object $container): array {
+  $catalog = \TangibleDDD\Application\BehaviourWorkflows\WaitingWorkflowCatalog::class;
+  if( method_exists($container, 'has') && $container->has($catalog) ) {
+    return $container->get($catalog)->all();
+  }
+  return $container instanceof \Symfony\Component\DependencyInjection\ContainerBuilder
+    ? \TangibleDDD\Infra\DependencyInjection\WaitingWorkflowCatalogPass::handlers($container)
+    : [];
 }
 
 /**

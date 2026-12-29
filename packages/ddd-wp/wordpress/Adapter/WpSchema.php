@@ -33,6 +33,9 @@ final class WpSchema {
   /** Wave 5 (AW2): `{prefix}_ddd_wakeups.fact`, the fact a parked resume carries. */
   public const V11 = 11;
 
+  /** What parked workflow runs wait for: `{prefix}_behaviour_workflow_waits` and its routes. */
+  public const V12 = 12;
+
   /**
    * After a failed explicit migration, ddd_maybe_migrate() retries at most
    * this often (option `{prefix}_ddd_migration_retry_at`; delete it to
@@ -58,6 +61,10 @@ final class WpSchema {
 
   public static function is_v11(IConsumerIdentity|string $consumer): bool {
     return self::at_least($consumer, self::V11);
+  }
+
+  public static function is_v12(IConsumerIdentity|string $consumer): bool {
+    return self::at_least($consumer, self::V12);
   }
 
   /**

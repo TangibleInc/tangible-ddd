@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace TangibleDDD\WordPress\Adapter;
 
+use TangibleDDD\Application\BehaviourWorkflows\RunInterrupted;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\Scheduling\IWakeupScheduler;
@@ -81,6 +83,38 @@ final class WpWakeBracket {
         throw $e;
       }
     }
+  }
+
+  /**
+   * The `{prefix}_ddd_workflow_wake` hook: one wake of a parked workflow run
+   * (WorkflowWaits::wake()). While the wait is open a failure is retried like
+   * any wake. A run that was interrupted behind its wait goes straight to the
+   * operator, and only rearm() lets it go on.
+   *
+   * With the consumer's tables gone or not yet migrated the intent stays
+   * pending: the next relay tick projects it again.
+   */
+  public static function workflow_wake(IDDDConfig $config, string $key): void {
+    $scheduler = HostDefaults::for(IWakeupScheduler::class, $config);
+    $waits = WorkflowWaits::of_host($config);
+    if (!$scheduler instanceof WpdbWakeupScheduler || $waits === null) {
+      return;
+    }
+    $intent = $scheduler->begin_key($key);
+    if ($intent === null) {
+      return; // done, cancelled or taken by another worker
+    }
+
+    try {
+      $waits->wake($intent);
+    } catch (RunInterrupted $e) {
+      self::settle($config, static fn () => $scheduler->exhaust_key($key, $e->getMessage()), false);
+      throw $e;
+    } catch (\Throwable $e) {
+      self::settle($config, static fn () => $scheduler->finish_key($key, $e->getMessage()), false);
+      throw $e;
+    }
+    self::settle($config, static fn () => $scheduler->finish_key($key, null));
   }
 
   /**

@@ -22,6 +22,8 @@ use function TangibleDDD\WordPress\ddd_maybe_migrate;
 use function TangibleDDD\WordPress\ddd_schema_version_key;
 use function TangibleDDD\WordPress\register_process_hooks;
 
+use const TangibleDDD\WordPress\DDD_SCHEMA_VERSION;
+
 /**
  * Schema v11 and AW2 on WordPress (wave 5, CR-W5CC-7): `{prefix}_ddd_wakeups`
  * gains a nullable `fact` column, a v11 consumer's runner gets the
@@ -39,10 +41,10 @@ final class WpParkedFactV9Test extends V8TestCase {
     return ['class' => V8Fact::class, 'payload' => ['z' => 1, 'n' => 9, 'a' => ['f' => 1.5, 'u' => "na\u{00EF}ve"]], 'event_id' => self::EVENT_ID];
   }
 
-  public function test_a_fresh_install_migrates_to_v11_with_the_fact_column(): void {
+  public function test_a_fresh_install_has_the_fact_column(): void {
     ddd_maybe_migrate($this->config);
 
-    self::assertSame(11, (int) get_option(ddd_schema_version_key($this->config)));
+    self::assertSame(DDD_SCHEMA_VERSION, (int) get_option(ddd_schema_version_key($this->config)));
     self::assertTrue($this->columnExists($this->table('ddd_wakeups'), 'fact'));
   }
 
@@ -54,7 +56,7 @@ final class WpParkedFactV9Test extends V8TestCase {
     ddd_maybe_migrate($this->config);
 
     self::assertTrue($this->columnExists($this->table('ddd_wakeups'), 'fact'));
-    self::assertSame(11, (int) get_option(ddd_schema_version_key($this->config)));
+    self::assertSame(DDD_SCHEMA_VERSION, (int) get_option(ddd_schema_version_key($this->config)));
   }
 
   public function test_the_factory_serves_the_parking_scheduler_only_at_v11(): void {

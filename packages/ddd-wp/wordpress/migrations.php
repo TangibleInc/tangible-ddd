@@ -46,13 +46,15 @@ use TangibleDDD\Infra\IDDDConfig;
  *       intents backfilled (ddd_migrate_v10)
  *  - 11: wave 5 (additive only, R5): ddd_wakeups.fact, the fact a parked
  *       resume carries (AW2, ICarriesFacts)
+ *  - 12: behaviour_workflow_waits and behaviour_workflow_wait_routes, what a
+ *       parked workflow run waits for (additive only)
  *
  * Durable contracts were developed as v8/v9, renumbered to v9/v10 when 0.6.13
  * shipped its own v8, and to v10/v11 when 0.6.16 shipped its own v9: a 0.6.16
  * site stores 9 and skips every entry up to 9, so the durable-contracts
  * backfills must sit above it.
  */
-const DDD_SCHEMA_VERSION = 11;
+const DDD_SCHEMA_VERSION = 12;
 
 /**
  * Fired by ddd_maybe_migrate() right after it installed (or healed) a
@@ -226,6 +228,21 @@ function ddd_explicit_migrations(): array {
     // nullable: a 0.6 winner never reads the table, a v10 build ignores it.
     11 => static function (IDDDConfig $config): void {
       ddd_add_column_if_missing($config->table('ddd_wakeups'), 'fact', 'LONGTEXT NULL', 'args');
+    },
+
+    // v12 — two new tables. An older winner neither reads nor writes them. A
+    // run can only wait once both exist, so a table that did not get created
+    // fails the migration and the version stays where it was.
+    12 => static function (IDDDConfig $config): void {
+      if (!function_exists('dbDelta')) {
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+      }
+      install_behaviour_workflow_wait_tables($config);
+      foreach( ['behaviour_workflow_waits', 'behaviour_workflow_wait_routes'] as $name ) {
+        if( !table_reachable($config->table($name)) ) {
+          throw new \RuntimeException("table {$config->table($name)} was not created");
+        }
+      }
     },
   ];
 }

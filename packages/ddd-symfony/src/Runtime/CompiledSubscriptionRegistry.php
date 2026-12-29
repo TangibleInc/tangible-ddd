@@ -6,6 +6,7 @@ namespace TangibleDDD\Symfony\Runtime;
 
 use Psr\Container\ContainerInterface;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowIgniter;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Runtime\Effects\IEffectCommand;
@@ -65,6 +66,7 @@ final class CompiledSubscriptionRegistry implements ISubscriptionRegistry {
     private readonly ?IProcessEntry $processes = null,
     private readonly ?WorkflowIgniter $workflows = null,
     private readonly ?DeliveryNotes $notes = null,
+    private readonly ?WorkflowWaits $waits = null,
   ) {}
 
   /** True when a compiled spec or a boot-time subscriber takes $eventClass (by is_a); builds nothing. */
@@ -94,6 +96,16 @@ final class CompiledSubscriptionRegistry implements ISubscriptionRegistry {
       'kind' => 'workflow', 'event' => $eventClass, 'priority' => Subscriber::IGNITION,
       'service' => $serviceId, 'class' => $class, 'prefix' => $consumerPrefix,
     ];
+  }
+
+  /**
+   * An event that parked workflow runs of this consumer may wait for. The id
+   * is WorkflowWaits' own subscriber id, one per event.
+   *
+   * @return array{id: string, kind: string, event: string, priority: int, class: string}
+   */
+  public static function workflow_wait_spec(string $class, string $eventClass, string $consumerPrefix): array {
+    return ['id' => WorkflowWaits::subscriber_id($consumerPrefix, $eventClass), 'kind' => 'workflow_wait', 'event' => $eventClass, 'priority' => Subscriber::RESUME, 'class' => $class];
   }
 
   /** @return array{id: string, kind: string, event: string, priority: int, service: string, class: string} */
@@ -168,6 +180,11 @@ final class CompiledSubscriptionRegistry implements ISubscriptionRegistry {
         throw new \TangibleDDD\IncorrectUsage("Workflow subscription {$spec['id']} needs a WorkflowIgniter (tangible_ddd.workflow_igniter); none is configured.");
       }
       $this->workflows->register($this->listeners->get($spec['service']), $capture, (string) $spec['prefix']);
+    } elseif ($spec['kind'] === 'workflow_wait') {
+      if ($this->waits === null) {
+        throw new \TangibleDDD\IncorrectUsage("Subscription {$spec['id']} needs WorkflowWaits (tangible_ddd.workflow_waits); none is configured.");
+      }
+      $this->waits->register($capture, $spec['class']);
     } else {
       (new SubscriptionRegistrar($capture, $this->processes))->register_process($spec['class']);
     }
