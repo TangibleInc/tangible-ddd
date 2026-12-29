@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case ${1:-} in
+  ""|--check|--explore|--repl) ;;
+  --preview) test "$#" -eq 2 || { echo "Provide a PNG path." >&2; exit 2; } ;;
+  *) echo "Use ./play [--check | --explore | --repl | --preview PATH]" >&2; exit 2 ;;
+esac
+exec sbcl --script start.lisp "$@"

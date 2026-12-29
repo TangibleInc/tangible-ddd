@@ -24,7 +24,7 @@ class ReleaseArtifactTest extends TestCase
     public static function excluded(): array
     {
         $paths = [
-            'tests', 'tools', 'examples',
+            'tests', 'tools', 'examples', 'lab',
             'docs/README.md', 'docs/adr', 'docs/extraction', 'docs/runbooks',
             '.claude/settings.json', '.claude/skills/another-skill',
             'packages/ddd-symfony', 'packages/ddd-conformance',
