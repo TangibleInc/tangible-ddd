@@ -81,7 +81,7 @@ final class ProcessSteps extends DirectJsonLifecycleValue {
     return new self(
       steps: (array) ($data['steps'] ?? []),
       compensations: (array) ($data['compensations'] ?? []),
-      checkpoints: (array) ($data['checkpoints'] ?? []),
+      checkpoints: array_map(self::checkpoint_envelope(...), (array) ($data['checkpoints'] ?? [])),
       step_index: $data['step_index'] ?? 0,
       undo_index: $data['undo_index'] ?? -1,
       failure_msg: $data['failure_msg'] ?? null,
@@ -91,6 +91,18 @@ final class ProcessSteps extends DirectJsonLifecycleValue {
       resume: isset($data['resume']) ? json_decode((string) json_encode($data['resume']), true) : null,
       resumed_by: isset($data['resumed_by']) ? (array) json_decode((string) json_encode($data['resumed_by']), true) : null,
     );
+  }
+
+  /**
+   * A checkpoint's `{_class, _data}` envelope as the array checkpoint_for()
+   * reads. A store that decodes the steps column to objects (the WordPress
+   * ProcessRepository, a consumer's own repository) hands it over as a
+   * stdClass.
+   */
+  private static function checkpoint_envelope(mixed $checkpoint): mixed {
+    return $checkpoint instanceof stdClass
+      ? json_decode((string) json_encode($checkpoint), true)
+      : $checkpoint;
   }
 
   /**
