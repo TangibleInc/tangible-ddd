@@ -92,6 +92,14 @@ final class BehaviourExecutionResult extends DirectJsonLifecycleValue {
     return $this->get_count_status(BehaviourExecutionStatus::failed);
   }
 
+  /** How often this result's phase has failed so far, this result included. */
+  public function get_count_phase_failures(): int {
+    return count(array_filter(
+      [$this, ...$this->history],
+      fn(self $result) => $result->phase === $this->phase && $result->status === BehaviourExecutionStatus::failed,
+    ));
+  }
+
   public function exceeded_batch_runs(int $total_size, int $batch_size): bool {
     return $this->get_count_status(BehaviourExecutionStatus::batched) * $batch_size > $total_size * 1.4;
   }

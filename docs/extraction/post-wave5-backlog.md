@@ -14,7 +14,7 @@ Library items raised after the wave-5 gate (`3f22973`). Each is a gap a consumer
 |---|---|---|---|
 | PK-S1 | soft | `ddd:ops:stranded --fail` has no `--compensate` option, although `FailStrandedProcess` takes `compensate: true` | each saga context dispatches `FailStrandedProcess(compensate: true)` from its own console command |
 | PK-Q1 | gap | the ddd-symfony `process` operator layer does not list quarantined processes (`failed` with a `quarantine_reason`); the plain-PHP host does. On Symfony they show only through an exhausted wakeup intent | the wakeup-layer item plus a runbook read of `ddd_processes.quarantine_reason` |
-| PK-W1 | soft | no library repair command for failed workflow items or failed workflows; a failed item's "1 of budget 3" attempts reads as retries left when none will run | each workflow slice ships its own re-run console command |
+| PK-W1 | soft | no library repair command for failed workflow items or failed workflows. (Since the release after 0.9.5 a rescheduled run does run its failed items again, so an item is listed as failed only when no retry is left) | each workflow slice ships its own re-run console command |
 
 ## Decided, not done yet
 

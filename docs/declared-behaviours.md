@@ -81,6 +81,33 @@ Reflection cannot see everything. Also test:
 - one stored run per phase, resumed by a new handler instance. Two phases in
   swapped order can pass the positional checks and do the wrong thing.
 
+## When an item fails
+
+This applies to every `WorkflowHandler`, declared or not.
+
+A behaviour reports `failed` when trying again could work, and `skipped` when
+it could not. A skipped item is finished and the run goes on; put the reason
+in its payload.
+
+- When every item of a step failed, or the run is already a fork, the run is
+  rescheduled and its failed items run again. The others keep their result.
+- When some items of a batch failed and others did not, the failed ones move
+  to a child run and start over there. A child never forks.
+- An item runs at most `$max_retries` times in one phase, 3 by default and
+  counting the first run. A fork starts that count again. After that the item
+  stays `failed` and so does its run.
+
+A retry repeats the whole behaviour for that item, including any part that
+worked the first time. Its first command keeps its id, so a handler that
+recognises command ids does not repeat that one. If an item cannot be repeated
+safely, declare `public static int $max_retries = 0;` in that handler: a step
+whose items all failed then fails the run at once. A partial failure still
+forks, and the child runs each failed item once more. Declare it, don't assign
+it: without its own declaration a handler shares the property with every other.
+
+Up to 0.9.5 the run was rescheduled but its failed items were not run again,
+so only a fork gave an item a second try.
+
 ## What a refused run does
 
 Everything the run still has to do is checked before its next save, schedule

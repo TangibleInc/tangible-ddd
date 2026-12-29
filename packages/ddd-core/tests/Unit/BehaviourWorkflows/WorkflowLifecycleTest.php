@@ -20,6 +20,7 @@ use TangibleDDD\Domain\BehaviourWorkflow;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionStatus;
+use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItemStatus;
 use TangibleDDD\Runtime\HostDefaults;
 
 require_once dirname(__DIR__) . '/Fixtures/Workflow/WorkflowFixtures.php';
@@ -209,6 +210,131 @@ final class WorkflowLifecycleTest extends TestCase {
     $run = $this->runs->get_by_id(1);
     self::assertSame(['save-run#1', 'notice:42:42', 'save-run#1', 'schedule#1+5'], $this->journal->lines);
     self::assertSame([0, 1, true], [$run->get_current_idx(), $run->get_current_phase(), $run->is_active()]);
+  }
+
+  #[DataProvider('handlers')]
+  public function test_the_scheduled_retry_runs_the_failed_item_again(string $handler): void {
+    $this->start($handler, [new NoticeConfig()], failing: ['42']);
+    $scheduled = $this->items->get_for_step(1, 0, 1)[0];
+    self::assertSame([WorkItemStatus::pending, 1, 'failed'], [$scheduled->status, $scheduled->attempts, $scheduled->last_error], 'due again, with what went wrong');
+
+    $this->deliver($handler, 1);
+
+    self::assertSame(['notice:42:42', 'notice:42:42'], $this->journal->only('notice'), 'same item, same payload');
+    $item = $this->items->get_for_step(1, 0, 1)[0];
+    self::assertSame([WorkItemStatus::done, 2, null], [$item->status, $item->attempts, $item->last_error]);
+    self::assertTrue($this->runs->get_by_id(1)->is_complete());
+  }
+
+  #[DataProvider('handlers')]
+  public function test_an_item_that_keeps_failing_runs_max_retries_times_and_fails_the_run(string $handler): void {
+    $this->start($handler, [new NoticeConfig()], failing: ['42']);
+    $this->deliver($handler, 1, failing: ['42']);
+    self::assertTrue($this->runs->get_by_id(1)->is_active());
+    $this->deliver($handler, 1, failing: ['42']);
+
+    self::assertSame(3, $handler::$max_retries);
+    self::assertCount(3, $this->journal->only('notice'));
+    self::assertSame(['schedule#1+5', 'schedule#1+5'], $this->journal->only('schedule'));
+    $item = $this->items->get_for_step(1, 0, 1)[0];
+    self::assertSame([WorkItemStatus::failed, 3, 'failed'], [$item->status, $item->attempts, $item->last_error]);
+    self::assertTrue($this->runs->get_by_id(1)->is_failed());
+  }
+
+  #[DataProvider('handlers')]
+  public function test_a_step_whose_items_all_failed_runs_them_all_again(string $handler): void {
+    $this->start($handler, [new NoticeConfig(['a', 'b'])], failing: ['a', 'b']);
+    $this->deliver($handler, 1);
+
+    self::assertSame(['notice:a:a', 'notice:b:b', 'notice:a:a', 'notice:b:b'], $this->journal->only('notice'));
+    self::assertTrue($this->runs->get_by_id(1)->is_complete());
+  }
+
+  /** A child cannot fork again, so it retries with its finished items beside the failed one. */
+  #[DataProvider('handlers')]
+  public function test_a_retry_leaves_the_items_that_did_not_fail_alone(string $handler): void {
+    $this->start($handler, [new NoticeConfig(['a', 'b', 'c'])], failing: ['b', 'c']);
+    $this->deliver($handler, 2, failing: ['c']);
+    $this->journal->lines = [];
+
+    $this->deliver($handler, 2);
+
+    self::assertSame(['notice:c:c'], $this->journal->only('notice'));
+    self::assertTrue($this->runs->get_by_id(2)->is_complete());
+  }
+
+  #[DataProvider('handlers')]
+  public function test_a_forked_item_gets_every_try_of_its_new_run(string $handler): void {
+    $this->start($handler, [new NoticeConfig(['a', 'b'])], failing: ['b']);
+    for ($i = 0; $i < 3; $i++) {
+      self::assertTrue($this->runs->get_by_id(2)->is_active());
+      $this->deliver($handler, 2, failing: ['b']);
+    }
+
+    self::assertSame(['notice:b:b', 'notice:b:b', 'notice:b:b', 'notice:b:b'], $this->journal->only('notice:b'), 'one in the parent, three in the child');
+    self::assertTrue($this->runs->get_by_id(2)->is_failed());
+  }
+
+  #[DataProvider('handlers')]
+  public function test_a_later_phase_does_not_pay_for_the_failures_of_an_earlier_one(string $handler): void {
+    $this->start($handler, [new CorrectionConfig()], failing: ['ask']);
+    $this->deliver($handler, 1, failing: ['ask']);
+    $this->deliver($handler, 1);
+    $resending = $this->fresh($handler);
+    $resending->failing = ['resend'];
+    $resending->wake(1);
+    self::assertTrue($this->runs->get_by_id(1)->is_active(), 'the first failure of phase 3');
+
+    $this->deliver($handler, 1);
+
+    self::assertCount(3, $this->journal->only('ask'));
+    self::assertCount(2, $this->journal->only('resend'));
+    self::assertTrue($this->runs->get_by_id(1)->is_complete());
+  }
+
+  /** Stopping for the time limit is no failure, and it buys no extra tries. */
+  #[DataProvider('handlers')]
+  public function test_an_item_that_uses_up_the_time_limit_still_runs_out_of_tries(string $handler): void {
+    $this->start($handler, [new NoticeConfig()], failing: ['42'], out_of_time: true);
+    for ($i = 0; $i < 12 && $this->runs->get_by_id(1)->is_active(); $i++) {
+      $this->deliver($handler, 1, failing: ['42'], out_of_time: true);
+    }
+
+    self::assertCount(3, $this->journal->only('notice'));
+    self::assertTrue($this->runs->get_by_id(1)->is_failed());
+  }
+
+  #[DataProvider('handlers')]
+  public function test_a_handler_without_retries_runs_a_failed_item_once(string $handler): void {
+    $default = $handler::$max_retries;
+    $handler::$max_retries = 0;
+    try {
+      $this->start($handler, [new NoticeConfig()], failing: ['42']);
+    } finally {
+      $handler::$max_retries = $default;
+    }
+
+    self::assertCount(1, $this->journal->only('notice'));
+    self::assertSame([], $this->journal->only('schedule'));
+    self::assertSame(WorkItemStatus::failed, $this->items->get_for_step(1, 0, 1)[0]->status);
+    self::assertTrue($this->runs->get_by_id(1)->is_failed());
+  }
+
+  /** @param list<BaseBehaviourConfig> $configs */
+  private function start(string $handler, array $configs, array $failing = [], bool $out_of_time = false): void {
+    $reporting = $this->fresh($handler);
+    $reporting->failing = $failing;
+    $reporting->out_of_time = $out_of_time;
+    $reporting->answer = [self::run_of($configs)];
+    $reporting->handle(self::command());
+  }
+
+  /** What a scheduled retry does: a new process dispatches the run and releases nothing itself. */
+  private function deliver(string $handler, int $id, array $failing = [], bool $out_of_time = false): void {
+    $reporting = $this->fresh($handler);
+    $reporting->failing = $failing;
+    $reporting->out_of_time = $out_of_time;
+    $reporting->redeliver($id);
   }
 
   private static function waiting(BaseBehaviourConfig $config, int $phase): BehaviourExecutionResult {
