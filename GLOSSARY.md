@@ -207,6 +207,10 @@ _Avoid_: work
 **Overlay**:
 Something drawn over a trajectory without being a kind of its own; a BehaviourWorkflow is an overlay.
 
+**Pass**:
+What one Act did to one workflow run: the steps it worked on and how each item came out. Recorded with the Act, never inferred, and never needed by the run.
+_Avoid_: execution window, history entry
+
 **Story**:
 Everything sharing one `correlation_id`. A prose and ops word only; support says "case".
 _Avoid_: StoryContext, journey

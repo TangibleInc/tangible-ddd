@@ -99,7 +99,8 @@ in its payload.
 - When some items of a batch failed and others did not, the failed ones move
   to a child run and start over there. A child never forks.
 - An item runs at most `$max_retries` times in one phase, 3 by default and
-  counting the first run. A fork starts that count again. After that the item
+  counting the first run. The count is the item's `attempts`; reporting
+  `waiting` adds nothing to it. A fork starts it again. After that the item
   stays `failed` and so does its run.
 
 A retry repeats the whole behaviour for that item, including any part that
@@ -112,6 +113,22 @@ it: without its own declaration a handler shares the property with every other.
 
 Up to 0.9.5 the run was rescheduled but its failed items were not run again,
 so only a fork gave an item a second try.
+
+## What a run remembers
+
+A run stores the latest result of each behaviour, and a handler receives it as
+`$previous`: that of the phase before, or of an earlier try. It is not a
+history. What a later phase needs from an earlier one belongs in the payload of
+the work item or in the consumer's own data.
+
+Which command ran which items is in the audit, and the dashboard shows it as
+the passes of the run. No run depends on it: with audit off, or for a run from
+before 0.9.7, the dashboard shows the items and no passes. The decision is in
+ADR 0030 in the source checkout.
+
+`BehaviourExecutionResult::$history`, the methods that read it and
+`BehaviourWorkflow::maybe_advance()` are deprecated. They remain for a consumer
+that drives its runs itself.
 
 ## Wait in a saga
 
