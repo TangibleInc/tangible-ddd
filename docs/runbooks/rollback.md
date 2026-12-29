@@ -8,7 +8,7 @@ A rollback here means this: every plugin that bundles `tangible/ddd` 0.9 goes ba
 
 | Left behind by 0.9 | What 0.6 does with it |
 |---|---|
-| Schema version 8 (the nullable `intents` column on `command_audit`, the same v8 as 0.6.13), schema version 9 (no table change, the same v9 as 0.6.16), schema version 10 (new tables `{prefix}_ddd_wakeups`, `{prefix}_ddd_delivery_ledger`, `{prefix}_ddd_relay_pauses`; nullable columns `ignition_key`, `quarantine_reason`, `version`, `start_path` on `long_processes`, and `claim_token` on the outbox) and schema version 11 (the nullable `fact` column on `{prefix}_ddd_wakeups`, which holds a parked answer) | Ignores them (0.6.13 writes `command_audit.intents`; earlier 0.6.x leave it NULL). 0.6 tolerates an installed schema newer than its own `DDD_SCHEMA_VERSION`, and it never reads `{prefix}_ddd_wakeups`. Leave the schema in place. Never drop the v8, v10 or v11 columns. |
+| Schema version 8 (the nullable `intents` column on `command_audit`, the same v8 as 0.6.13), schema version 9 (no table change, the same v9 as 0.6.16), schema version 10 (new tables `{prefix}_ddd_wakeups`, `{prefix}_ddd_delivery_ledger`, `{prefix}_ddd_relay_pauses`; nullable columns `ignition_key`, `quarantine_reason`, `version`, `start_path` on `long_processes`, and `claim_token` on the outbox), schema version 11 (the nullable `fact` column on `{prefix}_ddd_wakeups`, which holds a parked answer) and schema version 12 (new tables `{prefix}_behaviour_workflow_waits` and `{prefix}_behaviour_workflow_wait_routes`) | Ignores them (0.6.13 writes `command_audit.intents`; earlier 0.6.x leave it NULL). 0.6 tolerates an installed schema newer than its own `DDD_SCHEMA_VERSION`, and it never reads `{prefix}_ddd_wakeups`. Leave the schema in place. Never drop the v8, v10 or v11 columns or the v12 tables. |
 | Outbox rows | Relays them. 0.9 keeps writing status `completed`, so the 0.6 purge and stats still see them. A row 0.9 wrote with a delay has an absolute `scheduled_at` and `delay_seconds = 0`, so 0.6 does not delay it a second time. |
 | An outbox row 0.9 had claimed (`claim_token`, `locked_until` and `locked_by` set) | Skips it until `locked_until` passes, then relays it. |
 | Pending wakeup intents (process continuations and await timeouts) | Fires them. 0.9 projects every intent to Action Scheduler when it schedules it, on the 0.6 hooks `{prefix}_process_continue` and `{prefix}_await_timeout` with the 0.6 arguments, future-dated to the due time. |
@@ -56,6 +56,12 @@ None of the following has a callback under 0.6. If any of it is still pending wh
 
 4. **Note processes that are waiting at an `#[Async]` step.** These are `scheduled` rows in `{prefix}_long_processes`, visible in the dashboard's process list. They stall under 0.6, as explained below. Also look for processes suspended on an `AwaitAlarm` (query below).
 
+5. **Note workflow runs that wait** (`Saga::wait()`, schema version 12). They stay parked under any copy that does not know them, 0.9.5 included, and the drain does not count them: a wait can have no end. If they matter, stop starting new runs and let these finish first. The dashboard's workflow page shows them as waiting, or list them:
+
+   ```sh
+   wp db query "SELECT workflow_id, handler, opened_at, due_at FROM $(wp db prefix)<consumer prefix>_behaviour_workflow_waits WHERE state = 'open'"
+   ```
+
 ## Switch the winner
 
 Downgrade or deactivate every plugin that bundles 0.9, so that the newest copy left on the site is 0.6.x. Newest-wins applies across all plugins, so a single 0.9 copy anywhere keeps 0.9 the winner. Check which copy won:
@@ -79,10 +85,12 @@ The winner is authoritative. `TANGIBLE_DDD_VERSION` and the dashboard can show a
   wp db query "SELECT id, process_class FROM $(wp db prefix)<consumer prefix>_long_processes WHERE status = 'suspended' AND await_mechanism LIKE '%AwaitAlarm%'"
   ```
 
+- **Workflow runs that wait stay parked.** Their wakes have no callback, so each one that comes due shows as a failed `{prefix}_ddd_workflow_wake` action. The wake's own row stays pending, so nothing is lost. 0.9.5 repeats such an action on every relay tick.
+
 ## Roll forward again
 
 1. Restore the 0.9 builds and confirm the winner as above.
-2. Nothing migrates twice. Schema v8, v10 and v11 are already installed, and the migration ledger skips them. 0.6 left no intent rows for the continuations and timeouts it scheduled, and the stranded scan handles that: it mints no intent while a 0.6-queued action for the process exists.
+2. Nothing migrates twice. Schema v8, v10, v11 and v12 are already installed, and the migration ledger skips them. 0.6 left no intent rows for the continuations and timeouts it scheduled, and the stranded scan handles that: it mints no intent while a 0.6-queued action for the process exists.
 3. Run one relay tick and check the operator view:
 
    ```sh
@@ -91,3 +99,4 @@ The winner is authoritative. `TANGIBLE_DDD_VERSION` and the dashboard can show a
    ```
 
 4. Processes that stalled at an `#[Async]` step complete on their next continuation.
+5. Workflow runs that wait are woken again from the first relay tick on: a wake that came due in between runs then. An event that arrived in between was not noticed. Its run is asked at its time limit, or when the next awaited event arrives; for a wait without a limit, announce the event again if none is expected.

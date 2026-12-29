@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TangibleDDD\WordPress\Adapter;
 
+use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
 use TangibleDDD\Infra\IConsumerIdentity;
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Infra\IProcessRepository;
@@ -51,6 +52,8 @@ use function TangibleDDD\WordPress\command_audit_enabled;
  *   consumer identity (the repair commands carry only a prefix).
  * - IRelayPauseStore: WpRelayPauseStore (v10 pause rows + the 0.6 option).
  * - IDeliveryLedger: WpDeliveryLedger for a migrated consumer, else null.
+ * - IWorkflowWaitStore: WpdbWorkflowWaitStore at schema v12, else null (a
+ *   saga that waits is then refused).
  *
  * Only IDDDConfig consumers have WordPress storage; for an identity-only
  * consumer every answer is null and the caller falls back.
@@ -96,6 +99,7 @@ final class WpHostPortFactory implements IHostPortFactory {
         WpSchema::is_v10($consumer) => new WpdbWakeupScheduler($consumer),
         default => new ActionSchedulerWakeupScheduler($consumer),
       },
+      IWorkflowWaitStore::class => WpSchema::is_v12($consumer) ? new WpdbWorkflowWaitStore($consumer) : null,
       default => null,
     };
   }

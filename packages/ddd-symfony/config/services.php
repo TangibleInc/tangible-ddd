@@ -10,7 +10,9 @@ use League\Tactician\Handler\Mapping\MapByNamingConvention;
 use League\Tactician\Handler\Mapping\MethodName\Handle;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use TangibleDDD\Application\BehaviourWorkflows\IWorkflowIgnitionLedger;
+use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowIgniter;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Application\Correlation\CorrelationMiddleware;
 use TangibleDDD\Application\CQRS\HandlerClassNameInflector;
 use TangibleDDD\Application\CQRS\SelfExecutingCommandMiddleware;
@@ -90,6 +92,7 @@ use TangibleDDD\Symfony\Persistence\DbalProcessStore;
 use TangibleDDD\Symfony\Persistence\DbalRelayPauseStore;
 use TangibleDDD\Symfony\Persistence\DbalTransactionBoundary;
 use TangibleDDD\Symfony\Persistence\DbalWorkflowIgnitionLedger;
+use TangibleDDD\Symfony\Persistence\DbalWorkflowWaitStore;
 use TangibleDDD\Symfony\Persistence\DbalWorkItemRepository;
 use TangibleDDD\Symfony\Persistence\EntityManagerSession;
 use TangibleDDD\Symfony\Persistence\ParkedFacts;
@@ -116,6 +119,7 @@ use TangibleDDD\Symfony\Runtime\Wakeup\PostgresNotifyRelayWakeup;
 use TangibleDDD\Symfony\Runtime\Wakeup\ProcessRunnerWakeTarget;
 use TangibleDDD\Symfony\Runtime\Wakeup\WakeupRelay;
 use TangibleDDD\Symfony\Workflow\WorkflowContinuations;
+use TangibleDDD\Symfony\Workflow\WorkflowWaitWakeTarget;
 use TangibleDDD\Symfony\Workflow\WorkflowWakeTarget;
 
 /**
@@ -299,18 +303,27 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     // W1: workflow continuations share the wakeup intents; the rest go to the runner.
     $s->set($id('workflow_continuations'), WorkflowContinuations::class)
       ->args([service($id('wakeup_scheduler')), service($id('transaction_boundary')), service('tangible_ddd.clock'), $prefix]);
+    // Saga::wait(): parked runs, on the same connection and wakeup intents. The
+    // handlers get it from SubscriptionMapPass (use_waits()).
+    $s->set($id('workflow_wait_store'), DbalWorkflowWaitStore::class)
+      ->args([service($id('connection')), $tables]);
+    $s->set($id('workflow_waits'), WorkflowWaits::class)
+      ->args([$prefix, service($id('workflow_wait_store')), service($id('wakeup_scheduler')), service($id('transaction_boundary')),
+        service('tangible_ddd.clock'), $logger]);
+    $s->set($id('workflow_wait_wake_target'), WorkflowWaitWakeTarget::class)
+      ->args([service($id('workflow_waits')), service($id('wakeup_scheduler')), service($id('process_wake_target'))]);
     $s->set($id('wake_target'), WorkflowWakeTarget::class)
       ->args([
         abstract_arg('IContinuesWorkflows locator, set by HandlerLocatorPass'),
         service($id('workflow_repository')),
         service($id('workflow_continuations')),
-        service($id('process_wake_target')),
+        service($id('workflow_wait_wake_target')),
         service($id('process_lock')),
         $prefix,
         $logger,
       ]);
     $wakeups = $s->set($id('wakeup_handler'), ProcessWakeupHandler::class)
-      ->args([service($id('wake_target')), service($id('wakeup_scheduler')), service('tangible_ddd.clock'), $logger]);
+      ->args([service($id('wake_target')), service($id('wakeup_scheduler')), service('tangible_ddd.clock'), $logger, $process['wakeup_lease_seconds']]);
     if (count($consumers) === 1) {
       $wakeups->tag('messenger.message_handler', ['bus' => $bus, 'handles' => ProcessWakeupMessage::class]);
     }
@@ -348,7 +361,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
       ->args([service($id('delivery_ledger')), $logger]);
     $s->set($id('subscriptions'), CompiledSubscriptionRegistry::class)
       ->args([[], abstract_arg('listener locator, set by SubscriptionMapPass'), service($id('process_entry')), service($id('workflow_igniter')),
-        service($id('delivery_notes'))]);
+        service($id('delivery_notes')), service($id('workflow_waits'))]);
 
     $s->set($id('delivery'), IntegrationDelivery::class)
       ->factory([Factory::class, 'delivery'])
@@ -523,6 +536,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
   $s->alias(IProcessLock::class, 'tangible_ddd.process_lock');
   $s->alias(ProcessRunner::class, 'tangible_ddd.process_runner')->public();
   $s->alias(WorkflowContinuations::class, 'tangible_ddd.workflow_continuations');
+  $s->alias(WorkflowWaits::class, 'tangible_ddd.workflow_waits')->public();
+  $s->alias(IWorkflowWaitStore::class, 'tangible_ddd.workflow_wait_store');
   $s->alias(IBehaviourWorkflowRepository::class, 'tangible_ddd.workflow_repository');
   $s->alias(IWorkItemRepository::class, 'tangible_ddd.work_item_repository');
   $s->alias(DbalWorkflowIgnitionLedger::class, 'tangible_ddd.workflow_ignitions');

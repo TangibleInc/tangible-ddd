@@ -45,13 +45,13 @@ class MigrationsTest extends TestCase {
     $this->assertSame([], ddd_pending_migrations(3, 2));
   }
 
-  public function test_current_schema_version_is_11(): void {
+  public function test_current_schema_version_is_12(): void {
     // Regression guard for the v3-fast-path bug lineage: bumping the schema
     // (v8 = 0.6.13's command_audit.intents, v9 = 0.6.16's, v10 = the wave-3 durable
-    // contracts, v11 = the wave-5 parked-fact column) must move this
-    // constant, or consumers' fast-paths treat themselves as current and
-    // never create the tables.
-    $this->assertSame(11, DDD_SCHEMA_VERSION);
+    // contracts, v11 = the wave-5 parked-fact column, v12 = the workflow wait
+    // tables) must move this constant, or consumers' fast-paths treat
+    // themselves as current and never create the tables.
+    $this->assertSame(12, DDD_SCHEMA_VERSION);
   }
 
   public function test_v9_migration_autoloads_the_pause_option(): void {
@@ -64,24 +64,28 @@ class MigrationsTest extends TestCase {
     $this->assertSame(['test_outbox_pauses' => true], $GLOBALS['_test_option_autoload']);
   }
 
-  public function test_a_0_6_6_consumer_runs_8_to_11_in_order_and_each_has_an_entry(): void {
+  public function test_a_0_6_6_consumer_runs_8_to_12_in_order_and_each_has_an_entry(): void {
     $migrations = ddd_explicit_migrations();
     $pending = ddd_pending_migrations(7, DDD_SCHEMA_VERSION);
-    $this->assertSame([8, 9, 10, 11], $pending);
+    $this->assertSame([8, 9, 10, 11, 12], $pending);
     foreach ($pending as $version) {
       $this->assertArrayHasKey($version, $migrations, "v$version must have an explicit entry: consumers at v7 skip dbDelta on the fast path.");
     }
   }
 
-  public function test_a_0_6_13_consumer_runs_9_10_and_11(): void {
+  public function test_a_0_6_13_consumer_runs_9_and_up(): void {
     // 0.6.13 stores schema 8 (command_audit.intents).
-    $this->assertSame([9, 10, 11], ddd_pending_migrations(8, DDD_SCHEMA_VERSION));
+    $this->assertSame([9, 10, 11, 12], ddd_pending_migrations(8, DDD_SCHEMA_VERSION));
   }
 
-  public function test_a_0_6_16_consumer_runs_10_and_11_only(): void {
+  public function test_a_0_6_16_consumer_runs_10_and_up(): void {
     // 0.6.16 stores schema 9 (autoloaded options). Durable contracts must
     // sit above 9, or a 0.6.16 site would skip their tables and backfills.
-    $this->assertSame([10, 11], ddd_pending_migrations(9, DDD_SCHEMA_VERSION));
+    $this->assertSame([10, 11, 12], ddd_pending_migrations(9, DDD_SCHEMA_VERSION));
+  }
+
+  public function test_a_0_9_consumer_runs_only_the_workflow_wait_tables(): void {
+    $this->assertSame([12], ddd_pending_migrations(11, DDD_SCHEMA_VERSION));
   }
 
   public function test_v8_migration_adds_intents_after_environment_on_command_audit(): void {

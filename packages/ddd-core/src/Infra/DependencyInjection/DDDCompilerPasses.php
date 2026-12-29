@@ -15,5 +15,9 @@ final class DDDCompilerPasses {
       new LongProcessCatalogPass(),
       PassConfig::TYPE_BEFORE_REMOVING,
     );
+    $container->addCompilerPass(
+      new WaitingWorkflowCatalogPass(),
+      PassConfig::TYPE_BEFORE_REMOVING,
+    );
   }
 }

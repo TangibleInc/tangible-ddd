@@ -126,6 +126,13 @@ that decided to continue. **Process steps are own-context commands**: each
 continuation pass is a fresh act with its own audit row, transaction, and
 event scope — never a nested dispatch inside the current one.
 
+This is for another pass that is known to be needed. A workflow that has to
+wait for something announces nothing: its phase uses `Saga::wait()`
+([guide](declared-behaviours.md#wait-in-a-saga)) and the framework wakes the
+run through the consumer's command. That command keeps the run's correlation,
+and the event that woke it is its cause. A wake at a time limit has no event
+and so no cause.
+
 ## The WorkflowHandler phase-lock table
 
 `WorkflowHandler::handle_workflow()` saves the workflow aggregate **before**

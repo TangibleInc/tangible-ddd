@@ -12,6 +12,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 use TangibleDDD\Application\BehaviourWorkflows\IStartsFromFact;
+use TangibleDDD\Application\BehaviourWorkflows\IWakesByCommand;
+use TangibleDDD\Application\BehaviourWorkflows\WaitingWorkflowCatalog;
 use TangibleDDD\Application\CommandHandlers\ICommandHandler;
 use TangibleDDD\Application\CommandHandlers\IReturningCommandHandler;
 use TangibleDDD\Application\Commands\SelfHandlingCommand;
@@ -311,6 +313,7 @@ final class TangibleDddBundle extends AbstractBundle {
     $builder->registerForAutoconfiguration(IExternalEffectHandler::class)->addTag(DddTags::COMMAND_HANDLER);
     $builder->registerForAutoconfiguration(IStartsFromFact::class)->addTag(DddTags::WORKFLOW);
     $builder->registerForAutoconfiguration(IContinuesWorkflows::class)->addTag(DddTags::CONTINUES_WORKFLOW); // W1
+    $builder->registerForAutoconfiguration(IWakesByCommand::class)->addTag(WaitingWorkflowCatalog::TAG);
     $builder->registerForAutoconfiguration(BaseBehaviourConfig::class)->addTag(DddTags::BEHAVIOUR_CONFIG); // W2
     $builder->setParameter('tangible_ddd.behaviour_config_classes', array_values($config['workflow']['behaviour_types']));
     // Process classes found by the app's resource loading are processes, not services:

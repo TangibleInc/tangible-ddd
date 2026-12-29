@@ -47,6 +47,7 @@ final class PostgresSchema {
       'ddd_processes', 'ddd_process_waits', 'ddd_wakeups',
       'ddd_behaviour_workflows', 'ddd_behaviour_workflow_meta', 'ddd_behaviour_workflow_items', 'ddd_workflow_ignitions',
       'ddd_effect_journal',
+      'ddd_behaviour_workflow_waits', 'ddd_behaviour_workflow_wait_routes',
     ];
   }
 

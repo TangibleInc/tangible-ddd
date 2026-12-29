@@ -14,6 +14,7 @@ use TangibleDDD\Symfony\Persistence\PostgresSchema;
 use TangibleDDD\Symfony\Tests\Kernel\App\Commands\RegisterWidgetCommand;
 use TangibleDDD\Symfony\Tests\Kernel\App\Events\WidgetRegistered;
 use TangibleDDD\Symfony\Tests\Kernel\Billing\CommandHandlers\BillWidgetHandler;
+use TangibleDDD\Symfony\Tests\Kernel\Billing\Commands\ShipWhenBilledCommand;
 use TangibleDDD\Symfony\Tests\Kernel\Billing\Events\WidgetBilled;
 
 /**
@@ -123,6 +124,27 @@ final class MultiConsumerTest extends KernelTestBase {
     self::assertSame('completed', $this->db->fetchOne('SELECT status FROM billing.ddd_processes'));
     self::assertSame(['inv-1', 'invoiced:inv-1'], $this->bills());
     self::assertSame(0, $this->countRows('SELECT count(*) FROM billing.ddd_wakeups'));
+  }
+
+  public function test_a_run_of_one_consumer_waits_for_a_fact_of_the_other(): void {
+    (new ShipWhenBilledCommand(widget_id: 'w1'))->send();
+    (new ShipWhenBilledCommand(widget_id: 'w2'))->send();
+    self::assertSame(2, $this->countRows("SELECT count(*) FROM billing.ddd_behaviour_workflow_waits WHERE state = 'open'"));
+    self::assertSame(0, $this->countRows('SELECT count(*) FROM ddd_behaviour_workflow_waits'));
+    $this->console('ddd:relay', ['--once' => true]);
+    $this->consume('ddd_wakeups_bil', 2);
+    self::assertSame(0, $this->countRows('SELECT count(*) FROM billing.ddd_wakeups'), 'both runs were asked once and keep waiting');
+
+    (new RegisterWidgetCommand('w1'))->send();
+    $this->deliverTo('bil'); // bil's listener bills w1 and bil's wait schedules a wake
+    self::assertSame(0, $this->countRows('SELECT count(*) FROM ddd_wakeups'));
+    self::assertSame(1, $this->countRows("SELECT count(*) FROM billing.ddd_wakeups WHERE consumer = 'bil'"));
+    self::assertSame(1, $this->countRows("SELECT count(*) FROM billing.ddd_delivery_ledger WHERE subscriber_id LIKE 'bil/workflow-wait@%'"));
+    $this->console('ddd:relay', ['--once' => true, '--consumer' => 'bil']);
+    $this->consume('ddd_wakeups_bil');
+
+    self::assertSame(['w1', 'shipped:w1'], $this->bills());
+    self::assertSame(1, $this->countRows('SELECT count(*) FROM billing.ddd_behaviour_workflow_waits'), 'w2 waits on');
   }
 
   public function test_relay_consumer_option_relays_only_that_consumer(): void {

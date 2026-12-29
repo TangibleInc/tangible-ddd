@@ -7,11 +7,11 @@ Install and configure: [examples/symfony/README.md](../../examples/symfony/READM
 |---|---|
 | `Bundle` | `TangibleDddBundle` (configuration, service wiring, consumer registration and HostDefaults at boot), `ConsumerSettings` (the resolved `consumer:` / `consumers:` config) |
 | `DependencyInjection` | handler and `handle()` locators, compile-time subscription map, domain-listener map, behaviour-type map (W2), consumer assignment (wave 5), Messenger health check, `#[AsIntegrationListener]`, `#[AsDomainEventListener]` |
-| `Persistence` | `DbalTransactionBoundary`, `DbalPostgresOutboxStore`, `DbalRelayPauseStore`, `DbalDeliveryLedger`, `DbalOutboxAdministration`, `DbalProcessStore`, `DbalWakeupScheduler`, D10 `DbalBehaviourWorkflowRepository` / `DbalWorkItemRepository` / `DbalWorkflowIgnitionLedger`, D1 `DbalEffectJournal` (`IEffectJournal`, with `invalidate`), `EntityManagerSession`, `PersistenceConflict`, `ConnectionTopology`, `PostgresSchema`, `TableNames` (`[schema.]prefix`) |
+| `Persistence` | `DbalTransactionBoundary`, `DbalPostgresOutboxStore`, `DbalRelayPauseStore`, `DbalDeliveryLedger`, `DbalOutboxAdministration`, `DbalProcessStore`, `DbalWakeupScheduler`, D10 `DbalBehaviourWorkflowRepository` / `DbalWorkItemRepository` / `DbalWorkflowIgnitionLedger`, `DbalWorkflowWaitStore`, D1 `DbalEffectJournal` (`IEffectJournal`, with `invalidate`), `EntityManagerSession`, `PersistenceConflict`, `ConnectionTopology`, `PostgresSchema`, `TableNames` (`[schema.]prefix`) |
 | `Lock` | `PostgresAdvisoryProcessLock` (session `pg_try_advisory_lock`, register 5.2) |
 | `Messenger` | `IntegrationFactMessage`, `MessengerFactTransport` (ITransport), `IntegrationFactHandler`, `ProcessWakeupMessage`, `ProcessWakeupHandler`, `ConsumerRouter` and `FactAudience` (several consumers) |
 | `Runtime` | `CompiledSubscriptionRegistry`, `DddRuntimeReset`, `Relay` (the core relay step), `SubscriptionProbe`, `DeliveryNotes`, `UnheardFactNotes`, `Wakeup\WakeupRelay` (due intents → `ddd_wakeups`, stranded scan), `Wakeup\PostgresNotifyRelayWakeup` / `PostgresListenWaiter` (D14), `SymfonySignalDispatcher`, D5 actor providers |
-| `Workflow` | W1: `ReschedulesThroughWakeups` (the `WorkflowHandler::reschedule()` of this host), `IContinuesWorkflows`, `WorkflowContinuations`, `WorkflowWakeTarget` |
+| `Workflow` | W1: `ReschedulesThroughWakeups` (the `WorkflowHandler::reschedule()` of this host), `IContinuesWorkflows`, `WorkflowContinuations`, `WorkflowWakeTarget`; `WorkflowWaitWakeTarget` runs the wakes of `Saga::wait()` |
 | `Ops` | D9 operator-view sources: `DbalLedgerOperatorSource` (delivery), `DbalWakeupOperatorSource` (wakeup), `DbalUnheardFactSource` (relay, unheard facts), `DbalWorkflowOperatorSource` (workflow), `MessengerFailureTransportSource` (transport); the view itself is core `PortOperatorView` (service `tangible_ddd.operator_view`, alias `IOperatorView`), or `ConsumersOperatorView` over one per consumer |
 | `Console` | `ddd:relay`, `ddd:schema:dump`, `ddd:ops:list`, `ddd:ops:dlq:list`, `ddd:ops:dlq:replay`, `ddd:ops:dlq:retry`, `ddd:ops:dlq:discard`, `ddd:ops:stranded`, `ddd:ops:pause`, `ddd:ops:resume` |
 
@@ -68,7 +68,7 @@ apply:
 | `relay` | outbox DLQ (`IOutboxAdministration`) | the row's `max_attempts` | `ddd:ops:dlq:retry` / `replay` / `discard` |
 | `relay` | accepted facts no consumer subscribes to (`ddd_outbox.unheard_at`, AW3) | - | none (delivered; a renamed fact or a listener never wired up) |
 | `delivery` | `ddd_delivery_ledger` pairs that failed or are exhausted; an exhausted D1 pair names the failure command that ran and when (E3) | `delivery.budget` | none (Messenger is retrying, or the compensation ran) |
-| `wakeup` | `ddd_wakeups` intents that failed (process wakeups and workflow continuations) | 10 | `rearm` when exhausted (`ddd:ops:stranded --rearm`) |
+| `wakeup` | `ddd_wakeups` intents that failed (process wakeups, workflow continuations and the wakes of workflow waits) | 10 | `rearm` when exhausted (`ddd:ops:stranded --rearm`) |
 | `process` | stranded `running` processes (`IProcessStore::find_stranded`) | - | `ddd:ops:stranded --resume` / `--fail` |
 | `workflow` | failed work items with no retry left, failed workflows, start markers older than `workflow.stale_start_seconds` (W5) | `WorkflowHandler::$max_retries` for items | none yet |
 | `transport` | the Messenger failure transport (`messenger.failure_transport`) | - (the ledger counts it) | `messenger:failed:retry` / `remove` |
@@ -160,6 +160,13 @@ The E section 10 reference scenario is `tests/Kernel/ReferenceScenarioTest.php`.
   on the facts transport. A dead workflow start is retried after
   `max(redeliver_timeout_seconds, stale_start_seconds)`.
 - **W5** layer `workflow` (table above).
+- **Workflow waits** (`Saga::wait()`): a `WorkflowHandler` that implements
+  `IWakesByCommand` is autoconfigured with the tag `ddd.waiting_workflow`,
+  gets one subscriber per `#[Awaits]` event and consumer, and its consumer's
+  `WorkflowWaits` through `use_waits()`. What a run waits for is in
+  `ddd_behaviour_workflow_waits` (schema 012, `DbalWorkflowWaitStore`); its
+  wakes are `continue` intents keyed `wait:{wait id}:look|due|event:{event id}`,
+  run by `WorkflowWaitWakeTarget` through the handler's own command.
 - **Several consumers** (`tangible_ddd.consumers`, a reusable bounded-context
   bundle next to the app, like a WordPress plugin's own consumer):
 

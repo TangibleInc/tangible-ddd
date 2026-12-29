@@ -1197,6 +1197,20 @@
             return '<tr'+(b.errors?' class="err"':'')+'><td>'+b.pass+'</td><td>'+note+'</td><td>'+b.keys.length+'</td><td>'+(b.errors?b.errors+' failed':'ok')+(b.cut?' &#8961;':'')+'</td></tr>';
           }).join('')+'</table>';
       }
+      // What a parked run waits for, by event name only.
+      function waitLine(w){
+        if(!w) return '';
+        var text;
+        if(w.state==='open'){
+          text='waiting'+(w.events.length?' for '+w.events.map(shortName).join(' or '):'')
+            +' &middot; since '+esc(w.opened_at)+' UTC &middot; '+(w.due_at?'limit '+esc(w.due_at)+' UTC':'no time limit');
+        } else if(w.state==='interrupted'){
+          text='its wait ended, but the run behind it stopped part-way &middot; re-arm its wake to go on';
+        } else {
+          text='its wait ended &middot; the run goes on';
+        }
+        return '<div class="lane-lbl">wait</div><div class="forks"><div class="fork">'+text+'</div></div>';
+      }
       function renderWorkflows(d){
         var el=$('#tddd-workflows');
         var chips='<div class="wff">'+[['','all'],['running','running'],['failed','failed'],['complete','complete']].map(function(f){
@@ -1205,7 +1219,8 @@
         if(!d.rows.length){ el.innerHTML=chips+'<div class="empty2">No workflows'+(wfState?' in state &ldquo;'+esc(wfState)+'&rdquo;':'')+'.</div>'; return; }
         el.innerHTML=chips+d.rows.map(function(w){
           var loom=w.loom||{segments:[],brackets:[]};
-          var statusTxt=w.is_failed?'failed':(w.is_complete?'complete':'running');
+          var parked=w.wait&&w.wait.state==='open';
+          var statusTxt=w.is_failed?'failed':(w.is_complete?'complete':(parked?'waiting':'running'));
           var sb=w.is_failed?'error':(w.is_complete?'success':'in_progress');
           var its=w.items||[]; var idone=its.filter(function(i){return i.status==='done';}).length; var itot=its.length; var ipct=itot?Math.round(idone/itot*100):0;
           var forks=(w.forks||[]).map(function(f){ return '<div class="fork">&#8627; fork wf #'+f.id+' &middot; '+(f.is_failed?'failed':(f.is_complete?'complete':'running'))+' &middot; idx '+f.current_idx+'</div>'; }).join('');
@@ -1217,7 +1232,7 @@
             +'<span class="pname">'+esc(w.ref_type)+' #'+w.ref_id+' <span style="color:var(--faint);font-weight:400">wf #'+w.id+'</span>'+isFork+'</span>'
             +'<span class="wbar" title="work-items done"><span class="wbar-t"><i style="width:'+ipct+'%"></i></span><span class="wbar-n">'+idone+'/'+itot+'</span></span>'
             +'<span class="pmeta">'+corrChip+'<span>'+loom.brackets.length+' run'+(loom.brackets.length!==1?'s':'')+'</span>'+(w.forks.length?'<span>'+w.forks.length+' fork'+(w.forks.length>1?'s':'')+'</span>':'')+'<span>'+rel(w.updated_at)+'</span></span></div>'
-            +'<div class="pbody">'+renderLoom(loom)+loomRunLedger(loom)
+            +'<div class="pbody">'+waitLine(w.wait)+renderLoom(loom)+loomRunLedger(loom)
             +(forks?'<div class="lane-lbl" style="margin-top:14px">forks</div><div class="forks">'+forks+'</div>':'')
             +'</div></div>';
         }).join('');

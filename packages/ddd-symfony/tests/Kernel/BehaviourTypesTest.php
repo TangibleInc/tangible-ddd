@@ -17,7 +17,9 @@ use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourTypes;
 use TangibleDDD\Domain\ValueObjects\Behaviours\IBehaviourTypes;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Symfony\DependencyInjection\Compiler\BehaviourTypePass;
+use TangibleDDD\Symfony\Tests\Kernel\App\CommandHandlers\ContinueWaitingHandler;
 use TangibleDDD\Symfony\Tests\Kernel\App\Workflows\DigestStepConfig;
+use TangibleDDD\Symfony\Tests\Kernel\App\Workflows\WaitingStepConfig;
 use TangibleDDD\Symfony\Tests\Support\Fixtures\StopBehaviourConfig;
 
 final class DigestVocabulary {
@@ -60,7 +62,7 @@ final class BehaviourTypesTest extends KernelTestBase {
   public function test_types_are_registered_at_boot(): void {
     self::assertSame(DigestStepConfig::class, BaseBehaviourConfig::class_for_type('sfk_digest_step'), 'autoconfigured');
     self::assertSame(StopBehaviourConfig::class, BaseBehaviourConfig::class_for_type('sf_stop'), 'listed in config');
-    self::assertSame(['sf_stop' => StopBehaviourConfig::class, 'sfk_digest_step' => DigestStepConfig::class],
+    self::assertSame(['sf_stop' => StopBehaviourConfig::class, 'sfk_digest_step' => DigestStepConfig::class, 'sfk_waiting_step' => WaitingStepConfig::class],
       self::getContainer()->getParameter('tangible_ddd.behaviour_types'));
   }
 
@@ -92,12 +94,14 @@ final class BehaviourTypesTest extends KernelTestBase {
     }
   }
 
-  /** Discovery and a handler's declaration are two sources for one map; a consumer test compares them. */
-  public function test_a_handlers_declaration_agrees_with_the_discovered_types(): void {
-    $contract = BehaviourContract::compile(DigestHandler::class);
+  /** Discovery and the handlers' declarations are two sources for one map; a consumer test compares them. */
+  public function test_the_handlers_declarations_agree_with_the_discovered_types(): void {
+    $digest = BehaviourContract::compile(DigestHandler::class);
+    $waiting = BehaviourContract::compile(ContinueWaitingHandler::class);
 
-    self::assertEquals(self::getContainer()->getParameter('tangible_ddd.behaviour_types'), $contract->types);
-    $contract->assert_registered();
+    self::assertEquals(self::getContainer()->getParameter('tangible_ddd.behaviour_types'), $digest->types + $waiting->types);
+    $digest->assert_registered();
+    $waiting->assert_registered();
   }
 
   public function test_two_classes_for_one_type_fail_compilation(): void {

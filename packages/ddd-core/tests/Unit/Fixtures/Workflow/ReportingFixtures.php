@@ -23,6 +23,7 @@ use TangibleDDD\Domain\ValueObjects\Behaviours\ISagaBehaviour;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItem;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItemList;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItemStatus;
+use TangibleDDD\Testing\InMemoryTransactional;
 
 /** What happened, in order: effects, saves and schedules in one list. */
 final class Journal {
@@ -43,11 +44,37 @@ final class Journal {
   }
 }
 
-/** Stores serialized copies, so every read is what a fresh process would load. */
-final class JournaledRuns implements IBehaviourWorkflowRepository {
+/** Rows that roll back with an InMemoryTransactionBoundary they are enlisted in, and writes that can go wrong. */
+trait RollsBack {
 
   /** @var array<int, string> */
   public array $rows = [];
+
+  /** 'throw': the next save fails; 'ignore': the next save is lost without a word, as wpdb does it. */
+  public ?string $next_save = null;
+
+  public function snapshot(): mixed {
+    return $this->rows;
+  }
+
+  public function restore(mixed $state): void {
+    $this->rows = $state;
+  }
+
+  /** @return bool false when this write is lost */
+  private function may_write(): bool {
+    [$fate, $this->next_save] = [$this->next_save, null];
+    return match ($fate) {
+      null => true,
+      'ignore' => false,
+      default => throw new \RuntimeException('disk full'),
+    };
+  }
+}
+
+/** Stores serialized copies, so every read is what a fresh process would load. */
+final class JournaledRuns implements IBehaviourWorkflowRepository, InMemoryTransactional {
+  use RollsBack;
 
   public function __construct(private readonly Journal $journal) {}
 
@@ -64,7 +91,9 @@ final class JournaledRuns implements IBehaviourWorkflowRepository {
       $workflow->set_id(count($this->rows) + 1);
     }
     $this->journal->add('save-run#' . $workflow->get_id());
-    $this->rows[(int) $workflow->get_id()] = serialize($workflow);
+    if ($this->may_write()) {
+      $this->rows[(int) $workflow->get_id()] = serialize($workflow);
+    }
   }
 
   /** Put a row in place without journaling it: it was there before the test began. */
@@ -76,10 +105,8 @@ final class JournaledRuns implements IBehaviourWorkflowRepository {
 }
 
 /** The work item ledger, as serialized copies. */
-final class JournaledItems implements IWorkItemRepository {
-
-  /** @var array<int, string> */
-  public array $rows = [];
+final class JournaledItems implements IWorkItemRepository, InMemoryTransactional {
+  use RollsBack;
 
   public function get_by_id(int $id): WorkItem {
     return unserialize($this->rows[$id]);
@@ -105,7 +132,9 @@ final class JournaledItems implements IWorkItemRepository {
     if ($item->get_id() === null) {
       $item->set_id(count($this->rows) + 1);
     }
-    $this->rows[(int) $item->get_id()] = serialize($item);
+    if ($this->may_write()) {
+      $this->rows[(int) $item->get_id()] = serialize($item);
+    }
   }
 }
 

@@ -30,6 +30,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport as Messenge
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Worker;
 use TangibleDDD\Application\BehaviourWorkflows\IWorkflowIgnitionLedger;
+use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowIgniter;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Application\Correlation\CorrelationMiddleware;
@@ -71,7 +72,7 @@ use TangibleDDD\Conformance\TransportedFact;
 use TangibleDDD\Conformance\WebRequests;
 use TangibleDDD\Conformance\WorkerRun;
 use TangibleDDD\Conformance\WorkflowHost;
-use TangibleDDD\Conformance\WorkItemHost;
+use TangibleDDD\Conformance\WorkflowWaitHost;
 use TangibleDDD\Domain\Events\DomainEvent;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Domain\Repositories\IBehaviourWorkflowRepository;
@@ -138,6 +139,7 @@ use TangibleDDD\Symfony\Persistence\DbalRelayPauseStore;
 use TangibleDDD\Symfony\Persistence\DbalTransactionBoundary;
 use TangibleDDD\Symfony\Persistence\DbalWakeupScheduler;
 use TangibleDDD\Symfony\Persistence\DbalWorkflowIgnitionLedger;
+use TangibleDDD\Symfony\Persistence\DbalWorkflowWaitStore;
 use TangibleDDD\Symfony\Persistence\DbalWorkItemRepository;
 use TangibleDDD\Symfony\Persistence\ParkedFacts;
 use TangibleDDD\Symfony\Persistence\PoolerPolicy;
@@ -224,7 +226,7 @@ use TangibleDDD\Testing\InMemoryAuditSink;
  *   (DbalBehaviourWorkflowRepository, DbalWorkItemRepository) and
  *   CrossConsumerHost (a second consumer, OTHER, see there).
  */
-final class SfHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, FreshProcesses, WebRequests, RelayRace, StatementErrors, ProcessDecodeFaults, EffectStateHost, WorkflowHost, PostCommitWakeups, WorkItemHost, CrossConsumerHost {
+final class SfHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, FreshProcesses, WebRequests, RelayRace, StatementErrors, ProcessDecodeFaults, EffectStateHost, WorkflowHost, PostCommitWakeups, WorkflowWaitHost, CrossConsumerHost {
 
   public const CONSUMER = 'sfc';
 
@@ -581,6 +583,11 @@ final class SfHostFixture implements HostFixture, AuditSinkFaults, RecordsSignal
   /** `tangible_ddd.work_item_repository` (WorkItemHost, CR-W5C5-3). */
   public function work_items(): IWorkItemRepository {
     return $this->workItems ??= new DbalWorkItemRepository($this->connection);
+  }
+
+  /** `tangible_ddd.workflow_wait_store` (WorkflowWaitHost). */
+  public function wait_store(): IWorkflowWaitStore {
+    return new DbalWorkflowWaitStore($this->connection);
   }
 
   // ── CrossConsumerHost (CR-W5C5-4) ────────────────────────────────────────

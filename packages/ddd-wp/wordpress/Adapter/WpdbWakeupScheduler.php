@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TangibleDDD\WordPress\Adapter;
 
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\IClock;
@@ -31,6 +32,9 @@ use TangibleDDD\Runtime\SystemClock;
  *                 (enqueued async when due now or earlier, as 0.6 did)
  * - ResumeRetry → `{prefix}_ddd_wakeup`       ['key' => idempotency key]
  *                 (no 0.6 callback: lost on rollback, like redeliveries)
+ * - Continue of a workflow wait (no process id, key `wait:…`)
+ *               → `{prefix}_ddd_workflow_wake` ['key' => idempotency key]
+ *                 (no callback before schema v12: such a run stays parked)
  * - Deliver     → IncorrectUsage: wp handler retries go through the
  *                 `{prefix}_ddd_redeliver` hook (WpLedgeredDelivery), not intents.
  *
@@ -53,6 +57,7 @@ use TangibleDDD\Runtime\SystemClock;
  * from inside itself is not lost. Re-arming a `firing` key keeps its
  * attempts (a wake that re-arms itself and then throws still spends its
  * budget); a wake that returns clears the count of the keys it re-armed.
+ * The wake of a workflow wait never re-arms itself: its key is used once.
  *
  * Transactions: schedule() and cancel() throw WakeupOutsideTransaction
  * unless a DDD wpdb transaction is open (WpdbTransactionDepth): the intent,
@@ -101,51 +106,83 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
     $db = self::db();
     $now = $this->stamp();
 
-    $row = $db->get_row($db->prepare("SELECT id, status FROM `{$this->table()}` WHERE idempotency_key = %s FOR UPDATE", $i->key));
-    if ($row && in_array($row->status, ['pending', 'exhausted'], true)) {
+    // Looked up without a lock, then locked by id. A locking read of a key
+    // that is not there would lock the gap it belongs in, and two transactions
+    // that hold the same gap deadlock when each inserts into it.
+    $id = $db->get_var($db->prepare("SELECT id FROM `{$this->table()}` WHERE idempotency_key = %s", $i->key));
+    if ($id === null) {
+      $id = $this->insert($i, $hook, $args, $now);
+      if ($id !== null) {
+        $this->write($db->prepare("UPDATE `{$this->table()}` SET as_action_id = %d WHERE id = %d", $this->project($i, $hook, $args), $id), 'schedule');
+        return;
+      }
+      // Stored by another transaction since this one took its snapshot; a
+      // locking read sees it, and locks only the row now that it exists.
+      $id = $db->get_var($db->prepare("SELECT id FROM `{$this->table()}` WHERE idempotency_key = %s FOR UPDATE", $i->key));
+      if ($db->last_error !== '') { // reset by the next query
+        throw new \RuntimeException("Wakeup intent {$i->key} was not stored in {$this->table()}: {$db->last_error}");
+      }
+    }
+    $row = $db->get_row($db->prepare("SELECT id, status FROM `{$this->table()}` WHERE id = %d FOR UPDATE", (int) $id));
+    if (!$row) {
+      throw new \RuntimeException("Wakeup intent {$i->key} was not stored in {$this->table()}: " . (string) $db->last_error);
+    }
+    if (in_array($row->status, ['pending', 'exhausted'], true)) {
       return; // duplicate key, or an exhausted wake only an operator re-arms
+    }
+    if (WorkflowWaits::is_wake($i)) {
+      return; // its key names one event or moment of one wait, so it has nothing new to ask about
     }
 
     $actionId = $this->project($i, $hook, $args);
+    $keep = $row->status === 'firing';
+    // step_index / expected_status keep NULL when the intent has none (a
+    // ResumeRetry of a just-started process, key segment "-"), exactly as
+    // insert() stores them (W3C-R1).
+    $this->write($db->prepare(
+      "UPDATE `{$this->table()}` SET status = 'pending', due_at = %s,
+         attempts = IF(%d = 1, attempts, 0), last_error = IF(%d = 1, last_error, NULL), claim_token = NULL,
+         locked_until = NULL, hook = %s, args = %s, as_action_id = %d, kind = %s, process_id = %d,
+         step_index = IF(%d = 1, NULL, %d), expected_status = IF(%d = 1, NULL, %s), updated_at = %s
+       WHERE id = %d",
+      self::utc($i->due_at), (int) $keep, (int) $keep, $hook, (string) wp_json_encode($args), $actionId, $i->kind->value, (int) $i->process_id,
+      (int) ($i->step_index === null), (int) $i->step_index, (int) ($i->expected_status === null), (string) $i->expected_status, $now, (int) $row->id
+    ), "schedule({$i->key})");
+    if ($i->fact !== null && $db->update($this->table(), ['fact' => self::fact_to_db($i)], ['id' => (int) $row->id]) === false) {
+      throw new \RuntimeException("The fact of wakeup {$i->key} was not stored in {$this->table()}: " . (string) $db->last_error);
+    }
+  }
 
-    if ($row) {
-      $keep = $row->status === 'firing';
-      // step_index / expected_status keep NULL when the intent has none (a
-      // ResumeRetry of a just-started process, key segment "-"), exactly as
-      // the INSERT below stores them (W3C-R1).
-      $ok = $db->query($db->prepare(
-        "UPDATE `{$this->table()}` SET status = 'pending', due_at = %s,
-           attempts = IF(%d = 1, attempts, 0), last_error = IF(%d = 1, last_error, NULL), claim_token = NULL,
-           locked_until = NULL, hook = %s, args = %s, as_action_id = %d, kind = %s, process_id = %d,
-           step_index = IF(%d = 1, NULL, %d), expected_status = IF(%d = 1, NULL, %s), updated_at = %s
-         WHERE id = %d",
-        self::utc($i->due_at), (int) $keep, (int) $keep, $hook, (string) wp_json_encode($args), $actionId, $i->kind->value, (int) $i->process_id,
-        (int) ($i->step_index === null), (int) $i->step_index, (int) ($i->expected_status === null), (string) $i->expected_status, $now, (int) $row->id
-      ));
-      if ($ok !== false && $i->fact !== null) {
-        $ok = $db->update($this->table(), ['fact' => self::fact_to_db($i)], ['id' => (int) $row->id]);
-      }
-    } else {
-      $ok = $db->insert($this->table(), [
-        'idempotency_key' => $i->key,
-        'kind' => $i->kind->value,
-        'process_id' => $i->process_id,
-        'step_index' => $i->step_index,
-        'expected_status' => $i->expected_status,
-        'due_at' => self::utc($i->due_at),
-        'status' => 'pending',
-        'attempts' => 0,
-        'hook' => $hook,
-        'args' => (string) wp_json_encode($args),
-        'as_action_id' => $actionId,
-        'created_at' => $now,
-        'updated_at' => $now,
-        'blog_id' => is_multisite() ? get_current_blog_id() : 1,
-      ] + ($i->fact === null ? [] : ['fact' => self::fact_to_db($i)]));
+  /**
+   * @param array<string, int|string> $args
+   * @return ?int the row's id; null when the key is already stored
+   */
+  private function insert(WakeupIntent $i, string $hook, array $args, string $now): ?int {
+    $db = self::db();
+    $suppress = $db->suppress_errors(true); // a duplicate is an answer; any other error is thrown below
+    $ok = $db->insert($this->table(), [
+      'idempotency_key' => $i->key,
+      'kind' => $i->kind->value,
+      'process_id' => $i->process_id,
+      'step_index' => $i->step_index,
+      'expected_status' => $i->expected_status,
+      'due_at' => self::utc($i->due_at),
+      'status' => 'pending',
+      'attempts' => 0,
+      'hook' => $hook,
+      'args' => (string) wp_json_encode($args),
+      'created_at' => $now,
+      'updated_at' => $now,
+      'blog_id' => is_multisite() ? get_current_blog_id() : 1,
+    ] + ($i->fact === null ? [] : ['fact' => self::fact_to_db($i)]));
+    $db->suppress_errors($suppress);
+    if ($ok !== false) {
+      return (int) $db->insert_id;
     }
-    if ($ok === false) {
-      throw new \RuntimeException("Wakeup intent {$i->key} was not stored in {$this->table()}: " . (string) $db->last_error);
+    if (WpSchema::is_duplicate_key($db)) {
+      return null;
     }
+    throw new \RuntimeException("Wakeup intent {$i->key} was not stored in {$this->table()}: " . (string) $db->last_error);
   }
 
   public function cancel(string $idempotencyKey): void {
@@ -275,21 +312,25 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
    * due_at, so a wake that just failed (its action is gone) is still on its
    * legacy hook when a 0.6 winner takes over.
    *
+   * $workflowWaitsOnly: leave the intents of processes alone (a consumer whose
+   * process repository is its own never had them re-projected here).
+   *
    * @return int intents re-projected
    */
-  public function reproject(\DateTimeImmutable $now, int $limit = 100, bool $ignoreBackoff = false): int {
+  public function reproject(\DateTimeImmutable $now, int $limit = 100, bool $ignoreBackoff = false, bool $workflowWaitsOnly = false): int {
     $db = self::db();
     $at = self::utc($now);
+    $only = $workflowWaitsOnly ? $db->prepare('idempotency_key LIKE %s AND ', $db->esc_like(WorkflowWaits::KEY_PREFIX) . '%') : '';
     $this->fail(
-      $db->prepare("status = 'firing' AND updated_at <= %s", self::utc($now->modify('-' . self::FIRING_STALE_SECONDS . ' seconds'))),
+      $only . $db->prepare("status = 'firing' AND updated_at <= %s", self::utc($now->modify('-' . self::FIRING_STALE_SECONDS . ' seconds'))),
       'wake died while firing',
       false,
       'reproject (stale firing)',
       $now
     );
 
-    $rows = $db->get_results($db->prepare(
-      "SELECT * FROM `{$this->table()}` WHERE status = 'pending' AND (%d = 1 OR due_at <= %s) AND hook IS NOT NULL ORDER BY due_at ASC, id ASC LIMIT %d",
+    $rows = $db->get_results("SELECT * FROM `{$this->table()}` WHERE $only" . $db->prepare(
+      "status = 'pending' AND (%d = 1 OR due_at <= %s) AND hook IS NOT NULL ORDER BY due_at ASC, id ASC LIMIT %d",
       (int) $ignoreBackoff, $at, max(0, $limit)
     ));
     if ($db->last_error !== '') {
@@ -361,6 +402,7 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
         "UPDATE `{$this->table()}` SET status = 'pending', attempts = 0, due_at = %s, as_action_id = %d, claim_token = NULL, locked_until = NULL, updated_at = %s WHERE id = %d",
         self::utc($now), $actionId, self::utc($now), (int) $row->id
       ), "rearm($idempotencyKey)");
+      WorkflowWaits::rearm(new WpdbWorkflowWaitStore($this->config), $idempotencyKey);
       return true;
     });
   }
@@ -397,6 +439,20 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
     $this->fail("$match AND status = 'firing'", $error, $terminal, 'finish_key');
   }
 
+  /**
+   * finish_key() for a wake that must not be tried again by itself: the row
+   * is `exhausted` at once, whatever is left of its budget, so the operator
+   * sees it and rearm() is the only way on.
+   */
+  public function exhaust_key(string $idempotencyKey, string $error): void {
+    $db = self::db();
+    $this->write($db->prepare(
+      "UPDATE `{$this->table()}` SET status = 'exhausted', attempts = attempts + 1, last_error = %s, claim_token = NULL, locked_until = NULL, updated_at = %s
+       WHERE idempotency_key = %s AND status = 'firing'",
+      $error, $this->stamp(), $idempotencyKey
+    ), 'exhaust_key');
+  }
+
   /** The live (pending or firing) intents of a process. */
   public function has_live_intent(int $processId): bool {
     $db = self::db();
@@ -423,6 +479,9 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
   public function projection(WakeupIntent $i): array {
     if ($i->kind === WakeKind::Deliver) {
       throw new \TangibleDDD\IncorrectUsage("Wake kind deliver is not an intent on WordPress: handler retries use the {$this->config->hook('ddd_redeliver')} hook");
+    }
+    if (WorkflowWaits::is_wake($i)) {
+      return [$this->config->hook('ddd_workflow_wake'), ['key' => $i->key]];
     }
     if ($i->process_id === null) {
       throw new \InvalidArgumentException("Wakeup {$i->key} has no process id");

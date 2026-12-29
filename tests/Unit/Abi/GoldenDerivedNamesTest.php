@@ -226,6 +226,8 @@ final class GoldenDerivedNamesTest extends TestCase {
     sort($tables);
     self::assertSame([
       'wp_tgbl_cred_behaviour_workflow_items',
+      'wp_tgbl_cred_behaviour_workflow_wait_routes',
+      'wp_tgbl_cred_behaviour_workflow_waits',
       'wp_tgbl_cred_behaviour_workflows',
       'wp_tgbl_cred_behaviour_workflows_meta',
       'wp_tgbl_cred_command_audit',
@@ -236,7 +238,7 @@ final class GoldenDerivedNamesTest extends TestCase {
       'wp_tgbl_cred_integration_outbox',
       'wp_tgbl_cred_long_processes',
       'wp_tgbl_cred_touches',
-    ], $tables, 'install_tables(IDDDConfig): the 0.6.6 table set plus the three schema v10 tables (wave 3), every 0.6.6 name unchanged');
+    ], $tables, 'install_tables(IDDDConfig): the 0.6.6 table set plus the three schema v10 tables (wave 3) and the two schema v12 tables (workflow waits), every 0.6.6 name unchanged');
   }
 
   public function test_the_lock_option_key(): void {

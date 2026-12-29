@@ -8,24 +8,44 @@ use Closure;
 use League\Tactician\CommandBus;
 use League\Tactician\Middleware;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use Tangible\LMS\Extension\SuperTrace\Application\IntegrationListeners\RecordTraceWhenTraceRecorded;
 use Tangible\LMS\Extension\SuperTrace\Application\Process\SuperTraceProcess;
 use Tangible\LMS\Extension\SuperTrace\Domain\Events\TraceRecorded;
+use TangibleDDD\Application\BehaviourWorkflows\ICarriesWorkflowWake;
+use TangibleDDD\Application\BehaviourWorkflows\IWakesByCommand;
+use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
+use TangibleDDD\Application\BehaviourWorkflows\WaitingWorkflowCatalog;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWake;
+use TangibleDDD\Application\Commands\ICommand;
+use TangibleDDD\Application\Process\Awaits;
 use TangibleDDD\Application\Process\LongProcessCatalog;
 use TangibleDDD\Application\Process\ProcessRunner;
 use TangibleDDD\IncorrectUsage;
 use TangibleDDD\Infra\Consumers\ConsumerRegistry;
 use TangibleDDD\Infra\DDDConfig;
 use TangibleDDD\Infra\IDDDConfig;
+use TangibleDDD\Runtime\Delivery\ISubscriptionRegistry;
+use TangibleDDD\Runtime\Delivery\SubscriptionRegistry;
+use TangibleDDD\Runtime\HostDefaults;
+use TangibleDDD\Runtime\ITransactionBoundary;
+use TangibleDDD\Runtime\Scheduling\IWakeupScheduler;
+use TangibleDDD\Testing\InMemoryParkingScheduler;
+use TangibleDDD\Testing\InMemoryTransactionBoundary;
+use TangibleDDD\Testing\InMemoryWorkflowWaitStore;
 use TangibleDDD\Tests\Fakes\FakeThreeStepProcess;
 use TangibleDDD\Tests\Fakes\FakeProcessRepository;
 
 use function TangibleDDD\WordPress\boot;
 use function TangibleDDD\WordPress\boot_module;
 use TangibleDDD\Tests\Fakes\FakeSchema;
+
+use const TangibleDDD\WordPress\TABLES_INSTALLED_ACTION;
 
 require_once __DIR__ . '/../../Fakes/Sidecar/Tangible/LMS/Extension/SuperTrace/Application/Commands/RecordTrace.php';
 require_once __DIR__ . '/../../Fakes/Sidecar/Tangible/LMS/Extension/SuperTrace/Domain/Events/TraceRecorded.php';
@@ -422,6 +442,40 @@ final class ConsumerModuleBootTest extends TestCase
         );
     }
 
+    /**
+     * The module is wired before the migration of the same request runs. Its
+     * waiting workflows still have to hear their events in that request.
+     *
+     * In a process of its own: it replaces the host's process-wide ports.
+     */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_waiting_workflows_of_a_module_are_subscribed_once_their_tables_are_there(): void
+    {
+        $registry = new SubscriptionRegistry();
+        $boundary = new InMemoryTransactionBoundary();
+        HostDefaults::provide(ISubscriptionRegistry::class, $registry);
+        HostDefaults::provide(ITransactionBoundary::class, $boundary);
+        HostDefaults::provide(IWakeupScheduler::class, new InMemoryParkingScheduler($boundary));
+        HostDefaults::provide(IWorkflowWaitStore::class, new InMemoryWorkflowWaitStore());
+        FakeSchema::install($this->hostConfig, 11);
+        $this->registerHost();
+        $module = $this->moduleContainer([WaitingWorkflowCatalog::class => new WaitingWorkflowCatalog([ModuleWaitingHandler::class])]);
+        boot_module($this->hostPrefix, self::MODULE_ROOT, static fn (): ModuleLifecycleContainer => $module);
+        $this->run_callbacks_at('init', 3);
+        $heard = static fn (): array => array_column($registry->for(TraceRecorded::class), 'id');
+
+        FakeSchema::install($this->hostConfig);
+        foreach ([new DDDConfig('someone_else', 'Elsewhere', 'test'), $this->hostConfig] as $installed) {
+            self::assertSame([], $heard());
+            foreach ($this->callbacksAt(TABLES_INSTALLED_ACTION, 10) as $callback) {
+                $callback($installed);
+            }
+        }
+
+        self::assertSame([WorkflowWaits::subscriber_id($this->hostPrefix, TraceRecorded::class)], $heard());
+    }
+
     public function test_conflicting_host_metadata_fails_before_module_listeners_boot(): void
     {
         $this->hostContainer = new ModuleLifecycleContainer([
@@ -753,6 +807,16 @@ final class ConsumerModuleBootTest extends TestCase
         foreach ($registrations as $registration) {
             $registration['callback']();
         }
+    }
+}
+
+/** Compiled into the module's catalogue, never built. */
+#[Awaits(TraceRecorded::class)]
+final class ModuleWaitingHandler implements IWakesByCommand
+{
+    public static function wake_command(WorkflowWake $wake): ICommand&ICarriesWorkflowWake
+    {
+        throw new \LogicException('unused');
     }
 }
 

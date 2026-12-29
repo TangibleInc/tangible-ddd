@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TangibleDDD\Tests\Integration\Conformance;
 
 use League\Tactician\CommandBus;
+use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Application\Events\Reactions;
 use TangibleDDD\Application\Infrastructure\IInfrastructureEvent;
@@ -29,7 +30,7 @@ use TangibleDDD\Conformance\SimulatedCrash;
 use TangibleDDD\Conformance\Support\RecordingOutboxStore;
 use TangibleDDD\Conformance\TransportedFact;
 use TangibleDDD\Conformance\WorkerRun;
-use TangibleDDD\Conformance\WorkItemHost;
+use TangibleDDD\Conformance\WorkflowWaitHost;
 use TangibleDDD\Domain\Events\DomainEvent;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Domain\Repositories\IBehaviourWorkflowRepository;
@@ -73,6 +74,7 @@ use TangibleDDD\Tests\Integration\Conformance\Support\WpProcessWorker;
 use TangibleDDD\WordPress\Adapter\GetLockProcessLock;
 use TangibleDDD\WordPress\Adapter\HostDefaultsWiring;
 use TangibleDDD\WordPress\Adapter\WpdbTransactionDepth;
+use TangibleDDD\WordPress\Adapter\WpdbWorkflowWaitStore;
 use TangibleDDD\WordPress\Adapter\WpLedgeredDelivery;
 
 /**
@@ -125,7 +127,7 @@ use TangibleDDD\WordPress\Adapter\WpLedgeredDelivery;
  * through BaseBehaviourConfig's fallback registry (wp provides no
  * IBehaviourTypes, CR-W5HF-4).
  */
-final class WpHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, FreshProcesses, ProcessDecodeFaults, WorkItemHost {
+final class WpHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, FreshProcesses, ProcessDecodeFaults, WorkflowWaitHost {
 
   private const WAKE_HOOKS = ['process_continue', 'await_timeout', 'ddd_wakeup'];
 
@@ -558,6 +560,13 @@ final class WpHostFixture implements HostFixture, AuditSinkFaults, RecordsSignal
   /** The wp work-item ledger on the consumer's `behaviour_workflow_items` table. */
   public function work_items(): IWorkItemRepository {
     return $this->workItems ??= new WorkItemRepository($this->config);
+  }
+
+  // ── WorkflowWaitHost ─────────────────────────────────────────────────────
+
+  /** The schema v12 wait tables on $wpdb. */
+  public function wait_store(): IWorkflowWaitStore {
+    return new WpdbWorkflowWaitStore($this->config);
   }
 
   public function lock_key(int $processId): LockKey {

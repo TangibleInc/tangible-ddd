@@ -91,6 +91,26 @@ abstract class AttributedWorkflowHandler extends WorkflowHandler {
     WorkItem $item,
     ?BehaviourExecutionResult $previous
   ): BehaviourExecutionResult {
+    $answer = $this->answer_of($config, $item, $previous);
+    if( !$answer instanceof Saga ) {
+      return Result::stored($answer, $config, $item->phase);
+    }
+    $phase = $answer->phase($config, $item->phase);
+    return $phase instanceof WaitingPhase
+      ? $this->ask_or_park($phase, $config, $item, $previous)
+      : $answer->current($config, $item->phase);
+  }
+
+  final protected function waiting_phase_of(BaseBehaviourConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): ?WaitingPhase {
+    if( !$config instanceof ISagaBehaviour ) {
+      return null;
+    }
+    $phase = $this->answer_of($config, $item, $previous)->phase($config, $item->phase);
+    return $phase instanceof WaitingPhase ? $phase : null;
+  }
+
+  /** What the config's #[Behaviour] method returns: a Saga exactly when the config is an ISagaBehaviour (the contract). */
+  private function answer_of(BaseBehaviourConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): Saga|Result|BehaviourExecutionResult {
     [$method, $count] = $this->contract()->methods[$config::class]
       ?? throw new InvariantException(sprintf('%s does not execute %s', static::class, $config::class));
 
@@ -98,8 +118,9 @@ abstract class AttributedWorkflowHandler extends WorkflowHandler {
     // class would win over a behaviour method with the same name.
     $execute = \Closure::bind(fn(array $arguments) => $this->$method(...$arguments), $this, static::class);
     $answer = $execute(array_slice([$config, $item, $previous], 0, $count));
-
-    // The contract pairs a Saga return with an ISagaBehaviour config.
-    return $answer instanceof Saga ? $answer->current($config, $item->phase) : $answer;
+    if( $previous === null && $answer instanceof Saga && $answer->has_waiting_phase() ) {
+      $this->assert_can_park();
+    }
+    return $answer;
   }
 }

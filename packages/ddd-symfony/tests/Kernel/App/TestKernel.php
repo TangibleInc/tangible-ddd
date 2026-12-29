@@ -174,7 +174,7 @@ final class TestKernel extends Kernel {
       $services->load(__NAMESPACE__ . '\\Orm\\', __DIR__ . '/Orm/{Commands,CommandHandlers}/');
     }
     if ($this->variant === 'multi') {
-      $services->load('TangibleDDD\\Symfony\\Tests\\Kernel\\Billing\\', \dirname(__DIR__) . '/Billing/{Commands,CommandHandlers,Listeners,Process}/');
+      $services->load('TangibleDDD\\Symfony\\Tests\\Kernel\\Billing\\', \dirname(__DIR__) . '/Billing/{Commands,CommandHandlers,Listeners,Process,Workflows}/');
     }
   }
 }
