@@ -424,6 +424,10 @@ final class WpWorkflowWaitTest extends V8TestCase {
   private function another_session(): \wpdb {
     $other = new \wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
     $other->set_prefix($this->wpdb->prefix);
+    foreach (preg_grep('/^actionscheduler_/', $this->wpdb->tables) ?: [] as $table) {
+      $other->tables[] = $table; // Action Scheduler registers them on the global $wpdb only
+      $other->$table = $this->wpdb->$table;
+    }
     $other->suppress_errors(true);
     $other->query('SET SESSION innodb_lock_wait_timeout = 1');
     return $other;
