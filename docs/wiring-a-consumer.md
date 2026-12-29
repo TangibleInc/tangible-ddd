@@ -279,9 +279,35 @@ a command or process step is rejected; announce the event that starts the next
 lifecycle instead. Process steps may return commands because coordinating
 separate units of work is their purpose.
 
+## Workflows that wait
+
+A workflow handler with a phase in `Saga::wait()`
+([guide](declared-behaviours.md#wait-in-a-saga)) needs three things. The first
+is a tag, so the framework can subscribe to its `#[Awaits]` events without
+building it:
+
+```yaml
+services:
+  _instanceof:
+    TangibleDDD\Application\BehaviourWorkflows\IWakesByCommand:
+      tags: ['ddd.waiting_workflow']
+```
+
+The second is `DDDCompilerPasses::register()` before `compile()`, as for long
+processes: it compiles the tagged classes into the public
+`WaitingWorkflowCatalog`. A consumer that keeps its `ContainerBuilder` works
+without the pass. The third is the consumer's `IDDDConfig`, passed to the
+parent constructor (`$infra_config`), which tells the handler whose waits these
+are.
+
+When one of the three is missing, or before schema version 12 is installed, a
+saga that waits is refused with `IncorrectUsage` before its first phase runs.
+A container test finds the tag and the pass earlier
+([Verification](#verification)).
+
 ## Consumer-scoped tables
 
-The migration lane creates and heals these seven tables under the WordPress and
+The migration lane creates and heals these tables under the WordPress and
 consumer prefixes:
 
 1. `integration_outbox`
@@ -289,8 +315,10 @@ consumer prefixes:
 3. `long_processes`
 4. `command_audit`
 5. `touches`
-6. `behaviour_workflows`
+6. `behaviour_workflows`, `behaviour_workflows_meta`
 7. `behaviour_workflow_items`
+8. `ddd_wakeups`, `ddd_delivery_ledger`, `ddd_relay_pauses` (schema version 10)
+9. `behaviour_workflow_waits`, `behaviour_workflow_wait_routes` (schema version 12)
 
 `boot()` registers migrations on `init` and `admin_init`; a separate activation
 hook is optional. When an activation or CLI path needs to migrate explicitly,
@@ -310,7 +338,7 @@ consequences:
   `<prefix>_ddd_schema_version` option. The next request re-runs the whole
   migration.
 
-Doctrine consumers must exclude the seven framework table bare names from ORM
+Doctrine consumers must exclude these bare table names from ORM
 schema-diff ownership. WordPress `dbDelta`, not Doctrine migrations, owns them.
 
 Touches are a rebuildable index over declared aggregate state changes. They
@@ -325,6 +353,7 @@ The one call scheduled by `boot()` registers all supported surfaces:
 | --- | --- |
 | Event handlers/listeners | Lazy services never attach their WordPress callbacks |
 | Process hooks/catalog | processes cannot ignite, await, resume, or time out |
+| Workflow wait hooks/catalogue | parked workflow runs are never woken |
 | Outbox hooks | committed integration records never drain |
 | Migration hooks | new and upgraded sites drift from the required schema |
 
@@ -339,7 +368,8 @@ Before shipping a consumer or framework-version bump:
    hand-wired framework spine.
 2. Build the actual `PhpDumper` production container with the same compiler
    passes. Assert it exposes `LongProcessCatalog` when processes exist and that
-   process routes register with `WP_DEBUG=false`.
+   process routes register with `WP_DEBUG=false`. When workflows wait, assert
+   that `WaitingWorkflowCatalog::all()` names every handler with `#[Awaits]`.
 3. Run `IntegrationConformance::event_violations()` for reflected integration
    wire types and `#[Touches]` declarations, and `listener_violations()` for
    integration-listener constructor policy.

@@ -224,8 +224,16 @@ Keep imperative handlers working. Where the installed version supports
 [declared behaviours](../../../docs/declared-behaviours.md), test coverage
 with BehaviourContract. Use a saved Saga plan when a run must retain its
 original phase order. Test one old wait and one new run across the deployment.
-Keep compatible readers on all workers. Verify the wake belongs to this wait
-before releasing items. A waiting status alone cannot prove what changed.
+Keep compatible readers on all workers.
+
+When a phase waits for something, use
+[`Saga::wait()`](../../../docs/declared-behaviours.md#wait-in-a-saga) where the
+installed version has it. Do not keep a registry of who waits for what, and do
+not release work items by hand. The waiting phase answers from the current
+state and has no effects; an event is only a reason to ask it. State the time
+limit, or `WaitLimit::none()`. In an older version, verify the wake belongs to
+this wait before releasing items: a waiting status alone cannot prove what
+changed.
 
 ## Before approving a write path
 

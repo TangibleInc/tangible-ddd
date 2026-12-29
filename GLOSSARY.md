@@ -82,6 +82,21 @@ _Avoid_: using it for a Long-running process
 **Saga plan**:
 The saved order of stable phase identifiers for one configured occurrence in a run. A planned behaviour resolves the run's phase number against this order and supplies current code for each identifier.
 
+**Wait**:
+What one run of a workflow is waiting for, stored beside the run: the awaited events or a time, the saga phase that decides, and the time limit. A run has one wait at a time; with an open wait it is parked.
+_Avoid_: suspension (what a long-running process does), await (the mechanism inside a wait)
+
+**Waiting phase**:
+The saga phase that decides whether a wait is over, from the current state. It is asked again on every wake, so it has no effects.
+_Avoid_: gate, condition
+
+**Wake**:
+One reason to ask a waiting phase again: an awaited event arrived, the time limit passed, or the wait was just opened. It belongs to one wait and decides nothing itself.
+_Avoid_: release, resume (a long-running process resumes)
+
+**Look**:
+The wake scheduled when a wait opens. It finds a change made before the wait existed.
+
 ## Outbox
 
 **Hold**:

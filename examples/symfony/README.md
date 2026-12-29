@@ -211,7 +211,7 @@ bin/console ddd:schema:dump --prefix=     # or with an explicit prefix
 bin/console ddd:schema:dump --since=008   # only the files after 008: your next migration after an upgrade
 ```
 
-Wave 5 added two files: `010_delivery_notes.sql` (the `unheard_at` notes and the `failure_command` columns on the ledger) and `011_effect_states_and_facts.sql` (`ddd_effect_journal.recorded_at` and `ddd_wakeups.fact`). An app on the wave-4 schema migrates with `--since=009`. Without 011, the effect journal fails on `recorded_at`.
+Wave 5 added two files: `010_delivery_notes.sql` (the `unheard_at` notes and the `failure_command` columns on the ledger) and `011_effect_states_and_facts.sql` (`ddd_effect_journal.recorded_at` and `ddd_wakeups.fact`). An app on the wave-4 schema migrates with `--since=009`. Without 011, the effect journal fails on `recorded_at`. `012_workflow_waits.sql` adds the two tables of `Saga::wait()` (section 8); an app that already has 011 migrates with `--since=011`.
 
 Paste the output into a Doctrine migration (`$this->addSql(...)` per statement) or into your SQL migration tool. The statements are idempotent. The schema only grows: a shipped file is never edited, and every change is a new numbered file listed in `schema/postgres/released.txt` (L5). Then create the Messenger tables:
 
@@ -511,6 +511,17 @@ A workflow whose worker died mid-start restarts on the fact's redelivery, so
 after `max(redeliver_timeout_seconds, stale_start_seconds)`. Lower both for
 user-facing workflows. `ddd:ops:list --layer=workflow` lists failed items,
 failed workflows and start markers older than `stale_start_seconds`.
+
+**Waiting for an event.** A phase in `Saga::wait()` parks its run until an
+event or a time ([guide](../../docs/declared-behaviours.md#wait-in-a-saga)). A
+handler that implements `IWakesByCommand` is autoconfigured: the bundle
+subscribes to its `#[Awaits]` events, one subscriber per event and consumer,
+and gives it its waits. Apply schema script `012_workflow_waits.sql` first. The
+event arrives through `ddd_facts`, its wake goes through `ddd_wakeups`, and the
+worker dispatches the command from `wake_command()`. A wake that fails while
+the run still waits is retried like any wakeup. One that fails after the run
+went on is exhausted at once, whatever the error: look at the run, then
+`ddd:ops:stranded --rearm=<key>` runs it on from where it stands.
 
 ## 8a. Several consumers in one app
 

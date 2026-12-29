@@ -70,6 +70,8 @@ Wave 5 (TXP process-kernel demands AW1, AW2, E2, W4 and sf multi-consumer; [wave
 
 `WorkItemScenarios` also has two scenarios without a catalogue id, which run an `AttributedWorkflowHandler` (`Fixtures\Workflow\DeclaredReport`) over the same two stores: a saga that waits and is resumed by another handler instance, and a stored run the handler refuses.
 
+`WorkflowWaitScenarios` (`Saga::wait()`, [ADR 0027](../../docs/adr/0027-a-waiting-phase-is-asked-again.md)) has no catalogue ids either. It needs a fixture that implements `WorkflowWaitHost`, and runs on mem, wp and sf: what a parked run stores, that parking it and ending its wait are all or nothing, the time limit, an interrupted run, and which of two wakes goes on. pdo has no waits.
+
 On mem, the AW2 cases run on `new MemHostFixture(parks_facts: true)` (`InMemoryParkingScheduler`); `MemParkingLockScenariosTest` runs the lock cases on it too, and `MemLockScenariosTest` keeps the wave-3 branch.
 
 A case also contains ids that are `-` on some host (e.g. `lock.namespace` on wp): that host overrides the method (same `#[Group]`) with `skip_for()` naming the register cell.
@@ -158,6 +160,10 @@ Each method runs one fresh php process against the per-test schema: a separate `
 ### `WorkItemHost` (wave 5, CR-W5C5-3; mem, pdo, wp, sf)
 
 `workflow.item-deterministic-id` (W4). `workflows()` and `work_items()`: the host's behaviour-workflow store and work-item ledger on the per-test schema. Separate from `WorkflowHost`, so a host without an ignition ledger (wp) can provide it; a fixture with both serves one `workflows()`. The scenario runs `Fixtures\Workflow\GrantWorkflow` (a core `WorkflowHandler`, behaviour `GrantConfig`, registered with `BaseBehaviourConfig::register_type()`) and dispatches `GrantAccess` through `HostFixture::command_bus()`. The `GrantAccess` handler the scenario installs records each command id it runs under, and the dispatch order is asserted on that list. `audit_trail()` is checked only for naming no other `GrantAccess` id, because a host may keep one audit row per command id: wp's 0.6 `{prefix}_command_audit` has `UNIQUE command_id`, so a re-run under the same id adds no row (HC5-2; `tests/Mem/MemKeyedAuditWorkItemScenariosTest` pins this).
+
+### `WorkflowWaitHost` (mem, wp, sf)
+
+`WorkflowWaitScenarios`. Extends `WorkItemHost` with `wait_store()`: the host's `IWorkflowWaitStore` on the connection of `workflows()`, `work_items()`, `wakeups()` and `boundary()`, so that a wait commits with its run and its wakes. `wakeups()` has to carry events (`ICarriesFacts`).
 
 ### `CrossConsumerHost` (wave 5, CR-W5C5-4; sf)
 

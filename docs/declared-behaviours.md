@@ -4,9 +4,9 @@
 
 A `WorkflowHandler` executes whatever behaviour configs a run holds. This page
 shows how a handler says which ones it executes, how a test proves it has a
-method for each, and how a multi-phase behaviour names its phases. The
-decision and its limits are in
-ADR 0024 in the source checkout.
+method for each, how a phase waits for something, and how a multi-phase
+behaviour names its phases. The decision and its limits are in ADR 0024 in the
+source checkout.
 
 ## Declare and execute
 
@@ -29,8 +29,8 @@ final class ReportingHandler extends AttributedWorkflowHandler {
   #[Behaviour]
   protected function retry(RetryConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): Saga {
     return Saga::sequence(
-      fn() => $this->wait_for_interval($config, $item, $previous),
-      fn() => $this->resend($config, $item),
+      fn() => $this->close_attempt($config, $item),
+      fn() => $this->resend($config, $item, $previous),
     );
   }
 
@@ -43,9 +43,14 @@ final class ReportingHandler extends AttributedWorkflowHandler {
 - A behaviour method is protected, takes the exact config class, then
   optionally the `WorkItem`, then optionally the nullable previous result.
 - A config that implements `ISagaBehaviour` returns a `Saga` with exactly
-  `no_phases()` closures; any other returns a `BehaviourExecutionResult`.
+  `no_phases()` closures; any other returns a `BehaviourExecutionResult` or a
+  `Result` (after 0.9.5).
+- `Result` is the short form: `completed()`, `skipped($reason)`,
+  `failed($reason)` or `cancelled($reason)`. The framework fills in the
+  config, the phase and the time. A phase of a saga may answer either way too.
 - Building the sequence must do nothing else. Only the phase the run stands
   at is called.
+- A phase can wait for an event or a time: see [Wait in a saga](#wait-in-a-saga).
 - A subclass keeps its parent's `#[Honours]` unless it names its own. An
   override repeats `#[Behaviour]`.
 
@@ -107,6 +112,152 @@ it: without its own declaration a handler shares the property with every other.
 
 Up to 0.9.5 the run was rescheduled but its failed items were not run again,
 so only a fork gave an item a second try.
+
+## Wait in a saga
+
+After 0.9.5. WordPress needs schema version 12, Symfony its script `012`; the
+plain PHP host has no waits and refuses them. The decision and its limits are
+in ADR 0027 and ADR 0028 in the source checkout.
+
+A phase in `Saga::wait()` answers one question: is this wait over? The
+framework stores the wait, parks the run, and asks the phase again whenever
+there is a reason to.
+
+```php
+#[Awaits(ProfileFieldChanged::class)]
+#[Awaits(ReportSent::class)]
+#[Honours(Reporting::class)]
+final class ReportingHandler extends AttributedWorkflowHandler implements IWakesByCommand {
+
+  public static function wake_command(WorkflowWake $wake): ICommand&ICarriesWorkflowWake {
+    return new ContinueReport($wake->workflow_id, $wake);
+  }
+
+  #[Behaviour]
+  protected function correct(CorrectionConfig $config, WorkItem $item): Saga {
+    return Saga::sequence(
+      fn() => $this->invite($config, $item),
+      Saga::wait(fn(?IIntegrationEvent $event) => $this->corrected_yet()),
+      fn() => $this->resend($config, $item),
+    );
+  }
+
+  private function corrected_yet(): Result {
+    if( $this->report->is_finished() || $this->a_newer_attempt_was_sent() ) {
+      return Result::cancelled('A newer attempt was sent, or the report is finished');
+    }
+    if( $this->profile_differs_from_the_rejected_report() ) {
+      return Result::completed();
+    }
+    return Result::await(
+      AwaitAny::of(
+        AwaitEvent::keyed(ProfileFieldChanged::class, "learner:{$this->report->learner_id()}"),
+        new AwaitEvent(ReportSent::class, ['report_id' => $this->report->id()]),
+      ),
+      WaitLimit::leave_after(30 * 86400),
+    );
+  }
+}
+
+final class ContinueReport implements ICommand, ICarriesWorkflowWake {
+  use CommandBusAware;
+
+  public function __construct(
+    public readonly int $workflow_id,
+    private readonly ?WorkflowWake $wake = null,
+  ) {}
+
+  public function workflow_wake(): ?WorkflowWake { return $this->wake; }
+}
+```
+
+**The phase must have no effects.** It is asked when the run reaches it, once
+more right after the wait opened, for every event it waits for, and at the time
+limit. What has to happen once goes in the phase before it.
+
+**An event is a reason to look, not an answer.** It can arrive late, twice, or
+about a change made before the wait began. Decide from the current state. The
+event is passed in for the rare phase that needs a value from it, and is `null`
+when nothing arrived.
+
+| The phase answers | What happens |
+| --- | --- |
+| `Result::completed()`, `skipped($reason)` | The wait is over; the run goes on with the next phase in the same dispatch |
+| `Result::cancelled($reason)` | The wait and the saga are over; the run goes on with its next behaviour |
+| `Result::await($on, $limit)` | Still waiting; nothing is saved |
+| `Result::failed($reason)`, or any exception but the next one | It cannot tell yet: the run stays parked and the wake is tried again |
+| `InvariantException` | The run fails, as in any phase |
+
+The first time the run reaches the phase nothing is parked yet, so `failed` or
+an exception there is an [ordinary failure](#when-an-item-fails).
+
+| `Result::await()` takes | Asked again |
+| --- | --- |
+| `new AwaitEvent($class, $match)`, `AwaitEvent::keyed($class, $key)` | when a matching event arrives |
+| `AwaitAny::of(...)` | when any of them arrives |
+| `AwaitAlarm::after($seconds)`, `AwaitAlarm::at($instant)` | at that time, and then the wait is over; it takes no limit |
+
+With an event, say how long: `WaitLimit::none()`, `go_on_after($seconds)` (the
+saga goes on with its next phase) or `leave_after($seconds)` (the saga ends).
+At the limit the phase is asked one last time, so a change whose event is late
+still counts. The limit is wall-clock time from the moment the wait opened; a
+later answer with another limit or other events does not change it.
+
+Name every event class in `#[Awaits]` on the handler. An event that many
+subjects publish should be keyed (`IAwaitKeyed` on the event, `keyed()` here),
+so an arrival is matched by an index and not by looking at every waiting run.
+Before a bulk import announces thousands of events, ask whether any run waits
+for them: `WorkflowWaits::of_host($config)?->is_awaited($class, $key)`, or the
+injected `WorkflowWaits` service on Symfony. Ask after the change is committed,
+never before. A wait that opens later then finds the change itself; asked too
+early, a wait can open and look between the question and the change, and
+nothing wakes it.
+
+### What the consumer provides
+
+- `wake_command()` is static, because no handler exists yet. The command loads
+  what the handler needs, like any other command, and `get_workflows()` returns
+  the run it names. If it returns no such run, the wake is tried again.
+- A waiting step has exactly one work item. Subjects that should wait
+  independently get a run each.
+- On WordPress, tag the handler ([wiring](wiring-a-consumer.md#workflows-that-wait))
+  and pass `IDDDConfig` to the parent constructor. On Symfony both are
+  automatic. A handler that cannot store its wait refuses with `IncorrectUsage`
+  before the first phase of the saga runs, so nobody is invited to a wait that
+  cannot open.
+
+### Every other dispatch, and failures
+
+While a wait is open, a dispatch of that run that is not its wake does
+nothing: a redelivered start, a bare workflow id, a continuation.
+
+A wake that fails while the wait is open is retried with a growing delay and
+after ten attempts listed for the operator. Once the wait is over the run goes
+on like any other, and a wake that stops there is **not** retried, because the
+phase behind the wait may have done its work. It is listed at once. Look at the
+run, then re-arm the wake: the run goes on from where it stands, which repeats
+the phase that stopped.
+
+| | List | Re-arm |
+| --- | --- | --- |
+| WordPress | `wp ddd ops --layer=wakeup` | `wp ddd ops --consumer=<prefix> --rearm=<key>` |
+| Symfony | `bin/console ddd:ops:list --layer=wakeup` | `bin/console ddd:ops:stranded --rearm=<key>` |
+
+An open wait keeps the events it was opened with. When a deploy changes what a
+phase waits for, runs already waiting are still asked by the old events and the
+old limit. When a phase stops being a waiting one while runs are parked at it,
+their wakes fail and are listed.
+
+### Replacing a wait of your own
+
+Runs that an earlier release parked, by returning a `waiting` result, have no
+stored wait. When their consumer releases them the way it did before, the phase
+counts as completed without being asked, which is what used to happen. Keep the
+old release path until those runs are gone, then remove it.
+
+Test each wait with the event before, during and after opening, twice, and not
+at all until the limit. In the source checkout, `SagaWaitTest` in ddd-core
+shows how with `InMemoryWorkflowWaitStore`.
 
 ## What a refused run does
 
@@ -201,14 +352,14 @@ and underscores. Give repeated operations distinct identifiers.
 
 In the handler that honours this config, declare every supported order.
 Keep all phase methods side-effect free until the chosen closure runs.
-Each private operation below returns a BehaviourExecutionResult.
+Each private operation below returns a Result; `await` is a phase that waits.
 
 ```php
 #[Behaviour(plans: [Correction::V1, Correction::V2])]
-protected function correct(Correction $config, WorkItem $item, ?BehaviourExecutionResult $previous): Saga {
+protected function correct(Correction $config, WorkItem $item): Saga {
   return Saga::named(
     invite: fn() => $this->invite($config, $item),
-    await: fn() => $this->await_correction($config, $item, $previous),
+    await: Saga::wait(fn() => $this->corrected_yet($config)),
     review: fn() => $this->review($config, $item),
     resend: fn() => $this->submit_again($config, $item),
   );

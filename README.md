@@ -175,11 +175,13 @@ On WordPress, use these:
 
 `AwaitAlarm::at()` and `AwaitAlarm::after()` (no fact, just time) also run on WordPress, but a 0.6 winner cannot decode them. Avoid them while a rollback to 0.6 is still possible.
 
-The D3 awaits are not supported on WordPress: `AwaitEvent::keyed()`, `AwaitAny`, `AwaitAll::keyed()` and `IPrecheckAwait`. Their conformance cells are `-` on wp, and a 0.6 winner could not decode their state. They run on Symfony and plain PHP.
+The D3 awaits are not supported for processes on WordPress: `AwaitEvent::keyed()`, `AwaitAny`, `AwaitAll::keyed()` and `IPrecheckAwait`. Their conformance cells are `-` on wp, and a 0.6 winner could not decode their state. They run on Symfony and plain PHP. A workflow that waits (below) may use `keyed()` and `AwaitAny` on WordPress too.
 
 ### Workflows
 
 `BehaviourWorkflow` runs configurable, repeatable behaviour routines over work items, through a `WorkflowHandler` that you subclass. You implement `get_workflows()`, `generate_work_items()`, `execute_one()` and `reschedule()`. On WordPress, `reschedule()` is usually a delayed fact that maps back to the handler's command, as tangible-cred's `BehaviourWorkflowReschedule` does. Its delay now applies once. Fact-ignited workflows (`IStartsFromFact`, `WorkflowIgniter`, D10) are not wired on WordPress.
+
+A phase of a multi-phase behaviour can wait for an event or a time with `Saga::wait()`. The framework stores what the run waits for, wakes it, and asks the phase again; the phase decides whether the wait is over ([docs/declared-behaviours.md](docs/declared-behaviours.md#wait-in-a-saga)).
 
 ### External effects
 
@@ -227,8 +229,9 @@ For a prefix such as `acme_orders`, the framework maintains these WordPress tabl
 - `acme_orders_touches`
 - `acme_orders_behaviour_workflows`, `acme_orders_behaviour_workflows_meta`, `acme_orders_behaviour_workflow_items`
 - from schema v10 (0.9): `acme_orders_ddd_wakeups`, `acme_orders_ddd_delivery_ledger`, `acme_orders_ddd_relay_pauses`
+- from schema v12: `acme_orders_behaviour_workflow_waits`, `acme_orders_behaviour_workflow_wait_routes`
 
-Schema v8 (`command_audit.intents`, shared with 0.6.13), v10 and v11 are additive only, and a 0.6 copy tolerates them.
+Schema v8 (`command_audit.intents`, shared with 0.6.13), v10, v11 and v12 are additive only, and a 0.6 copy tolerates them.
 
 ### The outbox on your own connection
 
