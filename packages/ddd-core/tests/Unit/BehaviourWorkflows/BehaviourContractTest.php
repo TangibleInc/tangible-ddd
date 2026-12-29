@@ -88,6 +88,18 @@ abstract class BothMethods extends Unbuildable {
 final class Complete extends BothMethods {}
 
 #[Honours(Both::class)]
+#[\TangibleDDD\Application\Process\Awaits(\TangibleDDD\Core\Tests\Unit\Fixtures\OrderPlaced::class)]
+final class AwaitsWithoutWake extends BothMethods {}
+
+#[Honours(Both::class)]
+#[\TangibleDDD\Application\Process\Awaits(\stdClass::class)]
+final class AwaitsNoEvent extends BothMethods implements \TangibleDDD\Application\BehaviourWorkflows\IWakesByCommand {
+  public static function wake_command(\TangibleDDD\Application\BehaviourWorkflows\WorkflowWake $wake): ICommand&\TangibleDDD\Application\BehaviourWorkflows\ICarriesWorkflowWake {
+    throw new \RuntimeException('executed');
+  }
+}
+
+#[Honours(Both::class)]
 class Overriding extends BothMethods {
   #[Behaviour]
   protected function notify(NoticeConfig $config, ?WorkItem $unused = null): Result { throw new \RuntimeException('executed'); }
@@ -295,6 +307,11 @@ final class BehaviourContractTest extends TestCase {
       '\TangibleDDD\Application\BehaviourWorkflows\Honours(\\' . Both::class . '::class)',
     );
     self::assert_refused(static fn () => BehaviourContract::compile($handler), [$handler . '::m', 'must return ' . Saga::class]);
+  }
+
+  public function test_a_handler_that_awaits_events_can_be_woken_by_them(): void {
+    self::assert_refused(static fn () => BehaviourContract::compile(AwaitsWithoutWake::class), [AwaitsWithoutWake::class, 'IWakesByCommand']);
+    self::assert_refused(static fn () => BehaviourContract::compile(AwaitsNoEvent::class), [AwaitsNoEvent::class, 'stdClass', 'IIntegrationEvent']);
   }
 
   public function test_bindings_merge_the_same_binding_and_refuse_a_conflict_in_either_order(): void {

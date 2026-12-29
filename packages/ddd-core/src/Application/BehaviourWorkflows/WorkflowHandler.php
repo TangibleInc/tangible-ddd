@@ -27,6 +27,7 @@ use TangibleDDD\Runtime\Ids\DeterministicCommandId;
  * - Abstract: apps implement scheduling + execute_one() behaviour logic.
  * - Uses work item ledger (behaviour_workflow_items) for per-item progress tracking.
  * - Supports forking: failed items can be spun off into a child workflow.
+ * - Parks a run whose saga phase waits, and wakes it (ParksRuns, WorkflowWaits).
  * - Returns a receipt: handle() returns whatever the subclass passed to
  *   set_result() during the dispatch (IReturningCommandHandler, D11).
  *
@@ -35,6 +36,7 @@ use TangibleDDD\Runtime\Ids\DeterministicCommandId;
  * through PSR-3 (the host logger, else error_log).
  */
 abstract class WorkflowHandler implements IReturningCommandHandler {
+  use ParksRuns;
   use RescheduleAware;
   use \TangibleDDD\Application\Events\RaisesEvents;
 
@@ -88,6 +90,18 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
     $this->result = null;
 
     $workflows = $this->get_workflows($command);
+    $wake = $command instanceof ICarriesWorkflowWake ? $command->workflow_wake() : null;
+    if( $wake !== null ) {
+      // One run is woken, and only that one. When it is not among them the
+      // wake stays unanswered, and WorkflowWaits tries it again.
+      foreach( $workflows as $wf ) {
+        if( $wf->get_id() === $wake->workflow_id ) {
+          $this->answer_wake($wf, $wake);
+          break;
+        }
+      }
+      return $this->result;
+    }
     if (empty($workflows)) {
       $this->no_workflows();
       return $this->result;
@@ -164,9 +178,17 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
    */
   protected function validate_workflow(BehaviourWorkflow $workflow): void {}
 
+  /** Run on from where the run stands. A run that is waiting is left alone. */
   protected function handle_workflow(BehaviourWorkflow $workflow): void {
     $this->validate_workflow($workflow);
+    if( !$this->is_parked($workflow) ) {
+      $this->run_from_where_it_stands($workflow);
+    }
+  }
+
+  private function run_from_where_it_stands(BehaviourWorkflow $workflow): void {
     $this->current_workflow = $workflow;
+    $this->parking = null;
     $reschedule = false;
 
     // We never execute workflows without an ID: persist early so ledger items can attach to workflow_id.
@@ -218,6 +240,10 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
       }
     }
 
+    if( $this->parking !== null ) {
+      $this->park($workflow); // saves the run, its item and the wait together
+      return;
+    }
     $this->workflow_repo->save($workflow);
 
     if ($reschedule) {
@@ -355,6 +381,9 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
         fn () => $this->execute_one($config, $work_item, $previous),
       );
       $this->apply_result_to_item($work_item, $result);
+      if( $this->parking !== null ) {
+        return null; // the only item of its step; it is saved with its wait
+      }
       $this->item_repo->save($work_item);
 
       // Track for audit trail

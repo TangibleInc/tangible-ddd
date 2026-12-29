@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TangibleDDD\Application\BehaviourWorkflows;
 
+use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
 use TangibleDDD\Domain\ValueObjects\Behaviours\ISagaBehaviour;
@@ -49,6 +50,7 @@ final readonly class BehaviourContract {
   public static function compile(string $handler): self {
     $types = self::types_of($handler);
     $methods = self::methods_of($handler, array_values($types));
+    self::assert_can_be_woken($handler);
 
     foreach( $types as $type => $config ) {
       if( !isset($methods[$config]) ) {
@@ -117,6 +119,19 @@ final readonly class BehaviourContract {
       if( $registered !== $config ) {
         throw new IncorrectUsage(sprintf('%s needs behaviour type "%s" to be %s, but it is registered as %s', $this->handler, $type, $config, $registered));
       }
+    }
+  }
+
+  /** A handler that names events to wait for needs a command to be woken with. Whether a phase waits at all shows only when its saga is built. */
+  private static function assert_can_be_woken(string $handler): void {
+    $events = WorkflowWaits::events_of($handler);
+    foreach( $events as $event ) {
+      if( !is_a($event, IIntegrationEvent::class, true) ) {
+        throw new IncorrectUsage("$handler #[Awaits($event)]: $event must implement " . IIntegrationEvent::class);
+      }
+    }
+    if( $events !== [] && !is_subclass_of($handler, IWakesByCommand::class) ) {
+      throw new IncorrectUsage("$handler declares #[Awaits], so it must implement IWakesByCommand");
     }
   }
 
