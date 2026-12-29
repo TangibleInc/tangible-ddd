@@ -140,7 +140,8 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
   /**
    * Execute the behaviour for a single work item.
    *
-   * $previous is the current step result (if any) so saga handlers can use history/phase.
+   * $previous is the behaviour's latest result, if it has one: that of the
+   * phase before, or of an earlier try at this one.
    */
   abstract protected function execute_one(
     BaseBehaviourConfig $config,
@@ -199,10 +200,16 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
     while (!$workflow->is_complete()) {
       $config = $workflow->get_current();
       $previous = $workflow->get_current_result();
+      $step = [(int) $workflow->get_id(), $workflow->get_current_idx(), $workflow->get_current_phase()];
+      $this->ran = [];
 
       try {
         $result = $this->execute_step($workflow, $config, $previous);
-      } catch (InvariantException $e) {
+      } catch (\Throwable $e) {
+        WorkflowPasses::add(...$step, status: BehaviourExecutionStatus::failed, items: $this->ran);
+        if( !$e instanceof InvariantException ) {
+          throw $e;
+        }
         \TangibleDDD\Runtime\Support\Log::write(null, sprintf(
           '[ddd-workflow] InvariantException in execute_one for workflow %d: %s',
           $workflow->get_id(),
@@ -213,7 +220,8 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
         return;
       }
 
-      $complete = $workflow->maybe_advance($result);
+      WorkflowPasses::add(...$step, status: $result->status, items: $this->ran);
+      $complete = $workflow->advance($result);
 
       if ($result->status === BehaviourExecutionStatus::waiting) {
         break;
@@ -221,7 +229,7 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
 
       if (!$complete && $this->needs_rescheduling($result)) {
         if( $result->status === BehaviourExecutionStatus::failed ) {
-          $this->return_failed_items_to_pending($workflow);
+          $this->return_failed_items_to_pending();
         }
         $reschedule = true;
         break;
@@ -256,20 +264,26 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
    * its failed items run again, so running out of time must not grant that.
    */
   protected function needs_rescheduling(BehaviourExecutionResult $result): bool {
-    if( $result->status === BehaviourExecutionStatus::failed ) {
-      return static::$max_retries > $result->get_count_phase_failures();
-    }
-    return $this->resources_exceeded();
+    return $result->status === BehaviourExecutionStatus::failed
+      ? !$this->items_with_tries_left()->empty()
+      : $this->resources_exceeded();
+  }
+
+  /** The failed items of the step the run stands at that may run again. */
+  private function items_with_tries_left(): WorkItemList {
+    $run = $this->current_workflow;
+    return $this->item_repo->get_for_step((int) $run->get_id(), $run->get_current_idx(), $run->get_current_phase())
+      ->failed()
+      ->filter(static fn(WorkItem $item) => $item->attempts < static::$max_retries, clone: true);
   }
 
   /**
    * Only pending items run, so a failed step is retried by making its failed
    * items pending again. They keep their attempts and last_error; the items
-   * that did not fail stay as they are.
+   * that did not fail, or are out of tries, stay as they are.
    */
-  private function return_failed_items_to_pending(BehaviourWorkflow $workflow): void {
-    $items = $this->item_repo->get_for_step($workflow->get_id(), $workflow->get_current_idx(), $workflow->get_current_phase());
-    foreach( $items->failed() as $item ) {
+  private function return_failed_items_to_pending(): void {
+    foreach( $this->items_with_tries_left() as $item ) {
       $item->status = WorkItemStatus::pending;
       $item->updated_at = null;
       $this->item_repo->save($item);
@@ -315,11 +329,8 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
   // ─────────────────────────────────────────────────────────────────────────────
   // Core execution with ledger
   // ─────────────────────────────────────────────────────────────────────────────
-  /** @var array<string> Audit: item keys that succeeded in current chunk */
-  protected array $chunk_success = [];
-
-  /** @var array<string> Audit: item keys that failed in current chunk */
-  protected array $chunk_error = [];
+  /** @var array<array-key, string> the items this step ran, by key, and how each came out; for the audit only (WorkflowPasses) */
+  private array $ran = [];
 
   protected function execute_with_ledger(
     BehaviourWorkflow $workflow,
@@ -329,10 +340,6 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
   ): BehaviourExecutionResult {
     $phase = $workflow->get_current_phase();
     $batch_size = $this->get_batch_size($config);
-
-    // Reset audit tracking
-    $this->chunk_success = [];
-    $this->chunk_error = [];
 
     // No pending work - skip to resolution
     if (!$items->has_pending()) {
@@ -359,8 +366,6 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
   /**
    * Process a chunk of work items.
    *
-   * Tracks success/error item keys for audit trail (stored in result history).
-   *
    * We intentionally do NOT stop on per-item `waiting`/`failed`:
    * - waiting/failed are per-item states; other items may still be processable in this run.
    * - the final step status is resolved from the aggregate item set in `resolve_step_state()`.
@@ -381,13 +386,11 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
         fn () => $this->execute_one($config, $work_item, $previous),
       );
       $this->apply_result_to_item($work_item, $result);
+      $this->ran[$work_item->item_key] = $work_item->status->value;
       if( $this->parking !== null ) {
         return null; // the only item of its step; it is saved with its wait
       }
       $this->item_repo->save($work_item);
-
-      // Track for audit trail
-      $this->track_item_result($work_item);
 
       if ($this->resources_exceeded()) return 'resources';
     }
@@ -409,27 +412,18 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
   }
 
   /**
-   * Apply execution result to work item.
+   * Apply execution result to work item. Its attempts are the tries
+   * $max_retries limits; an item that only found it has to wait used none.
    */
   protected function apply_result_to_item(WorkItem $item, BehaviourExecutionResult $result): void {
-    $item->attempts++;
     $item->updated_at = null;
     $item->status = $this->status_from_result($result);
+    if( $item->status !== WorkItemStatus::waiting ) {
+      $item->attempts++;
+    }
     $item->last_error = $item->status === WorkItemStatus::failed
       ? (string) ($result->context['message'] ?? 'failed')
       : null;
-  }
-
-  /**
-   * Track item result for audit trail (not for logic).
-   */
-  protected function track_item_result(WorkItem $item): void {
-    match ($item->status) {
-      WorkItemStatus::done,
-      WorkItemStatus::skipped => $this->chunk_success[] = $item->item_key,
-      WorkItemStatus::failed  => $this->chunk_error[] = $item->item_key,
-      default => null,
-    };
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -550,12 +544,9 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // Result building (with audit data)
+  // Result building
   // ─────────────────────────────────────────────────────────────────────────────
 
-  /**
-   * Build a result with audit trail (batch_success/batch_error from current chunk).
-   */
   protected function build_result(
     BaseBehaviourConfig $config,
     int $phase,
@@ -563,13 +554,7 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
     string $message,
     BehaviourExecutionStatus $status
   ): BehaviourExecutionResult {
-    return BehaviourExecutionResult::builder_batched($config, $phase)(
-      $success,
-      $message,
-      $status,
-      $this->chunk_success,
-      $this->chunk_error
-    );
+    return BehaviourExecutionResult::builder($config, $phase)($success, $message, $status);
   }
 
   protected function get_batch_size(BaseBehaviourConfig $config): int {

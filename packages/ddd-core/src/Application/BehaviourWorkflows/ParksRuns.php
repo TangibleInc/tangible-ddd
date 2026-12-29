@@ -168,6 +168,7 @@ trait ParksRuns {
       $answer = $phase->ask($wake->event);
     } catch( InvariantException $e ) {
       Log::write(null, "[ddd-workflow] InvariantException in the waiting phase of workflow {$wait->workflow_id}: {$e->getMessage()}", 'error');
+      WorkflowPasses::add($wait->workflow_id, $wait->behaviour_idx, $wait->phase, BehaviourExecutionStatus::failed, []);
       $workflow->fail();
       $waits->discard($wait, $wake, fn() => $this->save_and_check($workflow));
       $wake->mark_answered();
@@ -179,6 +180,7 @@ trait ParksRuns {
     }
     if( $answer->status === BehaviourExecutionStatus::waiting ) {
       if( !$wake->at_limit ) {
+        WorkflowPasses::add($wait->workflow_id, $wait->behaviour_idx, $wait->phase, $answer->status, [$item->item_key => $item->status->value]);
         $wake->mark_answered();
         return;
       }
@@ -187,15 +189,15 @@ trait ParksRuns {
 
     $result = $answer->to_execution_result($config, $item->phase);
     $settled = $waits->settle($wait, $wake, function() use ($workflow, $item, $result): void {
-      $item->status = $this->status_from_result($result);
-      $item->updated_at = null;
-      $workflow->maybe_advance($result);
+      $this->apply_result_to_item($item, $result);
+      $workflow->advance($result);
       $this->save_and_check($workflow, $item);
     });
     if( !$settled ) {
       $wake->mark_answered(); // another wake ended the wait first
       return;
     }
+    WorkflowPasses::add($wait->workflow_id, $wait->behaviour_idx, $wait->phase, $result->status, [$item->item_key => $item->status->value]);
     $wake->mark_went_on();
     if( $workflow->is_active() ) {
       $this->run_from_where_it_stands($workflow);

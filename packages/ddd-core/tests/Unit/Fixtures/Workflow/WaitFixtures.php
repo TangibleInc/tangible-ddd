@@ -218,6 +218,9 @@ final class WaitBench {
   /** @var class-string<WaitingReporting> */
   public string $handler = WaitingReporting::class;
 
+  /** @var ?\Closure(ContinueReport, \Closure): mixed what a command goes through before its handler, as on a bus */
+  public ?\Closure $bus = null;
+
   /** The consumer's get_workflows() answers nothing. */
   public bool $returns_no_run = false;
 
@@ -274,7 +277,8 @@ final class WaitBench {
     $this->run_hook('dispatching');
     $handler = $this->fresh();
     $handler->answer = $this->returns_no_run ? [] : [$this->runs->get_by_id($command->workflow_id)];
-    return $handler->handle($command);
+    $handle = static fn () => $handler->handle($command);
+    return $this->bus === null ? $handle() : ($this->bus)($command, $handle);
   }
 
   /** An event is delivered. */

@@ -233,8 +233,6 @@ final class SagaWaitTest extends TestCase {
 
     $this->assert_did(['ask', 'send(right)', 'tell', 'notice:42:42']);
     $this->assert_over($id);
-    $results = $this->bench->run($id)->get_behaviour_results()[0];
-    self::assertContains('corrected', array_map(static fn (BehaviourExecutionResult $r) => $r->context['message'], $results->history), 'with the reason the phase gave');
   }
 
   public function test_a_change_made_before_the_wait_opened_is_found(): void {
@@ -471,11 +469,12 @@ final class SagaWaitTest extends TestCase {
     [$error] = $this->bench->work();
     self::assertStringContainsString('profile service away', $error->getMessage());
     self::assertEquals($due, $this->bench->waits->open_wait_of($id)->due_at);
-    self::assertSame(1, $this->bench->items->get_for_step($id, 0, 2)[0]->attempts, 'being asked is not an attempt');
+    self::assertSame(0, $this->bench->items->get_for_step($id, 0, 2)[0]->attempts, 'being asked is not a try');
 
     $this->bench->later(2);
     $this->bench->work();
     $this->assert_over($id);
+    self::assertSame(1, $this->bench->items->get_for_step($id, 0, 2)[0]->attempts);
   }
 
   public function test_a_broken_rule_in_a_waiting_phase_fails_the_run_and_ends_its_wait(): void {
