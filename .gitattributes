@@ -9,6 +9,7 @@
 
 /tests                      export-ignore
 /tools                      export-ignore
+/lab                        export-ignore
 /docs/*                     export-ignore
 /docs/consumer-design-interview.md   !export-ignore
 /docs/consistency-and-recovery.md              !export-ignore
