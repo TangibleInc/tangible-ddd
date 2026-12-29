@@ -332,9 +332,9 @@ if (!function_exists('as_enqueue_async_action')) {
   global $_test_scheduled_actions;
   $_test_scheduled_actions = [];
 
-  function as_enqueue_async_action(string $hook, array $args = [], string $group = ''): int {
+  function as_enqueue_async_action(string $hook, array $args = [], string $group = '', bool $unique = false): int {
     global $_test_scheduled_actions;
-    $_test_scheduled_actions[] = ['hook' => $hook, 'args' => $args, 'group' => $group];
+    $_test_scheduled_actions[] = ['hook' => $hook, 'args' => $args, 'group' => $group] + ($unique ? ['unique' => true] : []);
     return count($_test_scheduled_actions);
   }
 }
