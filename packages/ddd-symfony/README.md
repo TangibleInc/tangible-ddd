@@ -70,7 +70,7 @@ apply:
 | `delivery` | `ddd_delivery_ledger` pairs that failed or are exhausted; an exhausted D1 pair names the failure command that ran and when (E3) | `delivery.budget` | none (Messenger is retrying, or the compensation ran) |
 | `wakeup` | `ddd_wakeups` intents that failed (process wakeups and workflow continuations) | 10 | `rearm` when exhausted (`ddd:ops:stranded --rearm`) |
 | `process` | stranded `running` processes (`IProcessStore::find_stranded`) | - | `ddd:ops:stranded --resume` / `--fail` |
-| `workflow` | failed work items, failed workflows, start markers older than `workflow.stale_start_seconds` (W5) | `WorkflowHandler::$max_retries` for items | none yet |
+| `workflow` | failed work items with no retry left, failed workflows, start markers older than `workflow.stale_start_seconds` (W5) | `WorkflowHandler::$max_retries` for items | none yet |
 | `transport` | the Messenger failure transport (`messenger.failure_transport`) | - (the ledger counts it) | `messenger:failed:retry` / `remove` |
 
 The same view is the `IOperatorView` service for a host's own admin page.

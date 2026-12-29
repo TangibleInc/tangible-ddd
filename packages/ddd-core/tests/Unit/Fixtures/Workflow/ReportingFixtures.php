@@ -171,8 +171,11 @@ trait ReportingSteps {
   /** @var list<BehaviourWorkflow> what get_workflows() answers */
   public array $answer = [];
 
-  /** @var list<string> item keys whose notice fails */
+  /** @var list<string> item keys whose notice fails, and phase bodies ('ask', 'resend') that fail */
   public array $failing = [];
+
+  /** Every chunk stops after one item, as when the time limit is reached. */
+  public bool $out_of_time = false;
 
   public static function on(JournaledRuns $runs, JournaledItems $items, Journal $journal): static {
     $handler = new static($runs, $items);
@@ -202,6 +205,10 @@ trait ReportingSteps {
 
   protected function get_workflows(ICommand $command): array {
     return $this->answer;
+  }
+
+  protected function resources_exceeded(): bool {
+    return $this->out_of_time;
   }
 
   protected function generate_work_items(BehaviourWorkflow $workflow, BaseBehaviourConfig $config): WorkItemList {
@@ -237,12 +244,18 @@ trait ReportingSteps {
 
   private function resend(BaseBehaviourConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): BehaviourExecutionResult {
     $this->journal->add("resend:phase{$item->phase}:after-phase{$previous?->phase}-{$previous?->status->value}");
-    return $this->done($config, $item, BehaviourExecutionStatus::completed);
+    return $this->done_unless_failing('resend', $config, $item, BehaviourExecutionStatus::completed);
   }
 
   private function ask(CorrectionConfig $config, WorkItem $item): BehaviourExecutionResult {
     $this->journal->add('ask');
-    return $this->done($config, $item, BehaviourExecutionStatus::skipped);
+    return $this->done_unless_failing('ask', $config, $item, BehaviourExecutionStatus::skipped);
+  }
+
+  private function done_unless_failing(string $body, BaseBehaviourConfig $config, WorkItem $item, BehaviourExecutionStatus $status): BehaviourExecutionResult {
+    return in_array($body, $this->failing, true)
+      ? $this->done($config, $item, BehaviourExecutionStatus::failed, false)
+      : $this->done($config, $item, $status);
   }
 
   private function wait_for_correction(CorrectionConfig $config, WorkItem $item, ?BehaviourExecutionResult $previous): BehaviourExecutionResult {
