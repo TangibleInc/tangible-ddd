@@ -3,7 +3,7 @@
 This index separates current operating contracts from the design records that
 produced them.
 
-- **CURRENT** describes supported behavior in this source tree: 0.9.3 (the 0.9 line began with 0.9.2, developed as 0.7.0; the package split and waves 1-5 of the extraction; see the [CHANGELOG](../CHANGELOG.md)). Documents written for 0.6.x are marked where they differ, and the 0.9 guides below supersede them for the runtime they cover.
+- **CURRENT** describes supported behavior in this source tree: 0.9.5 (the 0.9 line began with 0.9.2, developed as 0.7.0; the package split and waves 1-5 of the extraction; see the [CHANGELOG](../CHANGELOG.md)). Documents written for 0.6.x are marked where they differ, and the 0.9 guides below supersede them for the runtime they cover.
 - **HISTORICAL** preserves an audit, migration handoff, build plan, or earlier
   specification. It may contain removed API names and must not be used as a
   copy-and-paste guide.
@@ -39,7 +39,9 @@ Three places explain *why*, and each kind of reason has one home:
 | [Consumer design interview](consumer-design-interview.md) | Adaptive questions for discovering invariants, transaction boundaries, orchestration, ownership, and proof before coding |
 | [Modeling rules](modeling-rules.md) | The checkable rules with stable IDs, their reasons, and how each is enforced |
 | [Consumer modules](consumer-modules.md) | Host/module lifecycle, separate-container bridge, routing, and process overlay |
+| [Consistency and recovery](consistency-and-recovery.md) | Failure cases, host guarantees and tests for contested writes, retries, effects and reconciliation |
 | [Eventing lanes](eventing-lanes.md) | The three raising lanes, reschedule-via-fact, the WorkflowHandler phase lock, and the replay-not-splice rule |
+| [Declared behaviours](declared-behaviours.md) | `AttributedWorkflowHandler`: a workflow handler's vocabulary, its coverage test, named saga phases, and moving an existing handler |
 | [Captured intents](intents.md) | Our entry points re-entered through foreign code inside an act: the capture window, and fulfilling or rejecting what it captured |
 | [DDDash v2 scope](dashboard/V2-OUTLINE.md) | Implemented unified trace, Aggregate Biography, consumer provenance, and explicit non-goals |
 | [Release and migration ledger](migration-0.2-to-0.3.md) | Version-by-version consumer changes; the old filename is retained for inbound links |
@@ -62,6 +64,9 @@ Three places explain *why*, and each kind of reason has one home:
 
 | Document | Scope |
 | --- | --- |
+| [A grammar of business causation](dashboard/causal-model.md) | The framework's own domain model, composition, and the limits of hiding execution details |
+| [Durable reconciliation](dashboard/durable-reconciliation.md) | Achieving a result versus maintaining a condition, illustrated by a late access grant |
+| [Business causation in DDDash](dashboard/business-causation.md) | Trace and Biography, process resumption, ambiguous parents, and a proposed conformance experiment |
 | [Outbox transport payload strategies](outbox-transport-payload-strategies.md) | Possible transport optimization; explicitly not a current change |
 | [Multi-item behaviour topology](topology/multi-item-behaviour-topology.md) | Topology exploration rather than a shipped contract |
 

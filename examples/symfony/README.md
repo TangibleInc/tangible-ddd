@@ -15,6 +15,11 @@ What the bundle gives you, all on one Doctrine DBAL connection to Postgres 16:
 - `LISTEN`/`NOTIFY` wakeup of the relay;
 - one operator view across every retry layer (sections 5-10).
 
+Before designing a slice read the [shared decision questions](../../.claude/skills/tangible-ddd/SKILL.md#before-choosing-classes).
+Use the [context example](../../docs/consumer-design-interview.md#map-the-bounded-contexts)
+and [event ownership rules](../../docs/eventing-lanes.md) when work crosses a
+boundary. This guide supplies the Symfony wiring.
+
 ## 1. Install
 
 The core and Symfony packages are subdirectories of this monorepo, not
@@ -194,7 +199,7 @@ framework:
 
 Keep `doctrine://<the same connection>`. That is what makes the relay hand-off exactly-once: the Messenger insert and the outbox `accepted` update commit in one transaction. With any other transport the relay falls back to at-least-once, and your listeners must be idempotent anyway.
 
-Do not add `doctrine_transaction` to the bus in `tangible_ddd.messenger.bus`. Every DDD command opens its own transaction, and a message-wide transaction would turn them into savepoints.
+Do not add `doctrine_transaction` to the bus in `tangible_ddd.messenger.bus`. The portable transaction middleware opens a transaction only for `ITransactionalCommand`, and a message-wide transaction would turn them into savepoints.
 
 ## 3. Schema
 
@@ -243,6 +248,14 @@ final class AcceptInviteHandler implements IReturningCommandHandler {
 
 $receipt = (new AcceptInviteCommand($id))->send();   // DBAL transaction; the fact lands in ddd_outbox
 ```
+
+For a contested acceptance, let the handler request a repository load for
+acceptance. The repository locks and refreshes the relevant state or saves
+against an expected version. Handle a missing row with a unique constraint
+or a lock on a stable parent. Make every writer follow the same ordering.
+A custom store must persist then call `collect_from($invite)` once on the
+live unit of work. Test two attempts and a failing synchronous reaction.
+A read projection can query directly.
 
 - A receipt is computed before the in-transaction reactions run, so it cannot carry what a reaction creates.
 - Aggregates with a uuid or another non-integer identity extend `AggregateRoot` (L2). Their repositories extend `AggregateRootRepository` and implement `aggregate_class()` and `persist()`.
@@ -329,6 +342,14 @@ When a step finds nothing, the relay waits in `LISTEN` (D14). An outbox append o
 Handler failures retry through Messenger with the delivery budget. Each retry runs only the subscribers that the ledger has not recorded as delivered. After every message the worker resets the DDD runtime (correlation scope, unit of work, actor), and it logs any leak at CRITICAL.
 
 ## 6. External effects (D1)
+
+An effect command expresses one intent with a split execution protocol.
+Two concurrent journal misses can both reach the provider. Remote success
+followed by a crash before journal storage leaves an unknown outcome.
+Use provider idempotency where supported or reconcile before repeating
+unsafe work. After journal storage, retry a failed local recording with
+the same key and verify the stored result is reused. Keep the local claim,
+provider report and current interpretation distinct.
 
 A command that calls something outside the database, such as Stripe or Cloudflare, implements `IExternalEffectCommand`. The bus runs it through act bracket → `EffectMiddleware` → transaction:
 

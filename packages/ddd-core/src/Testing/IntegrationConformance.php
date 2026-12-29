@@ -194,8 +194,8 @@ class IntegrationConformance {
    * IS THE POINT — each occurrence a consumer suite passes here is a
    * conscious, reviewed decision, and a new unreviewed raise fails CI.
    *
-   * Scope: files under an Application/CommandHandlers path segment, plus
-   * any file whose source mentions RaisesEvents. Allowlist entries
+   * Scope: handler and command directories across slices, plus files
+   * naming RaisesEvents or SelfHandlingCommand. Allowlist entries
    * cover an occurrence when they equal a class declared in the file or
    * appear as a substring of its path.
    *
@@ -216,13 +216,49 @@ class IntegrationConformance {
         // (SelfHandlingCommand, WordPressActionHandler) carry the trait
         // invisibly — a raising handle() body never names RaisesEvents in
         // its own file.
-        return str_contains($normalized, 'Application/CommandHandlers/')
-          || str_contains($normalized, 'Application/Commands/')
-          || str_contains($normalized, 'Application/EventHandlers/')
+        return str_contains($normalized, '/CommandHandlers/')
+          || str_contains($normalized, '/Commands/')
+          || str_contains($normalized, '/EventHandlers/')
+          || str_contains($source, 'SelfHandlingCommand')
           || str_contains($source, 'RaisesEvents');
       },
     );
 
+    return self::unreviewed_calls($occurrences, $allowlist);
+  }
+
+  /**
+   * Review inventory only. Literal calls in files naming the corresponding
+   * type can include unrelated receivers and miss aliases or dynamic calls.
+   * Keep this allowlist independent from reviewed coordinator raises.
+   *
+   * @param list<string> $allowlist reviewed classes or path fragments
+   * @return list<array{file: string, line: int, problem: string}>
+   */
+  public static function direct_event_calls(string $src_dir, array $allowlist = []): array {
+    $published = self::grep_sources(
+      $src_dir,
+      '->publish(',
+      null,
+      'Review direct publication. Identify the transport source and replay identity.',
+      static fn(string $path, string $source): bool => str_contains($source, 'IIntegrationEventBus'),
+    );
+    $recorded = self::grep_sources(
+      $src_dir,
+      '->record(',
+      null,
+      'Review direct recording. Identify the aggregate owner or justify a coordinator exception.',
+      static fn(string $path, string $source): bool => str_contains($source, 'EventsUnitOfWork'),
+    );
+    return self::unreviewed_calls(array_merge($published, $recorded), $allowlist);
+  }
+
+  /**
+   * @param list<array{file: string, line: int, problem: string}> $occurrences
+   * @param list<string> $allowlist
+   * @return list<array{file: string, line: int, problem: string}>
+   */
+  private static function unreviewed_calls(array $occurrences, array $allowlist): array {
     if ($allowlist === []) {
       return $occurrences;
     }

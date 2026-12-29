@@ -6,16 +6,22 @@ namespace TangibleDDD\Conformance\Scenarios;
 
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestDox;
+use TangibleDDD\Application\BehaviourWorkflows\BehaviourContract;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Conformance\AuditEntry;
 use TangibleDDD\Conformance\ConformanceTestCase;
+use TangibleDDD\Conformance\Fixtures\Workflow\DeclaredReport;
 use TangibleDDD\Conformance\Fixtures\Workflow\GrantAccess;
 use TangibleDDD\Conformance\Fixtures\Workflow\GrantConfig;
 use TangibleDDD\Conformance\Fixtures\Workflow\GrantWorkflow;
+use TangibleDDD\Conformance\Fixtures\Workflow\ReportConfig;
 use TangibleDDD\Conformance\Support\ConformanceConfig;
 use TangibleDDD\Conformance\WorkItemHost;
 use TangibleDDD\Domain\BehaviourWorkflow;
+use TangibleDDD\Domain\Exceptions\InvariantException;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
+use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
+use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionStatus;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItem;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItemStatus;
 use TangibleDDD\Runtime\Ids\DeterministicCommandId;
@@ -27,6 +33,9 @@ use TangibleDDD\Runtime\Ids\DeterministicCommandId;
  * index, phase, item key), so a re-run after a crash between the command's
  * commit and the ledger save dispatches the same id and a handler keyed by
  * command id absorbs it. Needs WorkItemHost.
+ *
+ * The scenarios without a catalogue id run an AttributedWorkflowHandler
+ * (DeclaredReport) over the same two stores.
  */
 abstract class WorkItemScenarios extends ConformanceTestCase {
 
@@ -94,6 +103,64 @@ abstract class WorkItemScenarios extends ConformanceTestCase {
     self::assertNotSame($first, $otherFirst);
     self::assertTrue($rows->has(GrantAccess::row($otherFirst)));
     self::assertSame($granted + 2, $rows->count());
+  }
+
+  #[TestDox('a declared saga that waits is stored, resumed by another handler instance in the phase it names, and repeats nothing; a row that rests one phase past its wait resumes too')]
+  public function test_a_declared_saga_resumes_from_the_host_stores(): void {
+    $host = $this->work_items();
+    foreach (BehaviourContract::bindings(BehaviourContract::compile(DeclaredReport::class)) as $type => $class) {
+      BaseBehaviourConfig::register_type($type, $class);
+    }
+    DeclaredReport::$trace = [];
+    $handler = static fn (): DeclaredReport => new DeclaredReport($host->workflows(), $host->work_items());
+    $config = new ReportConfig('Crème "brûlée"', ['email', 'first_name']);
+
+    // 1. It runs to the wait, and the stored row reads back without a handler.
+    $new = new BehaviourWorkflow(null, 1, 'conformance.report', [$config]);
+    $handler()->run($new);
+    $id = (int) $new->get_id();
+    $waiting = $host->workflows()->get_by_id($id);
+    self::assertSame(['ask:Crème "brûlée"', 'wait:email,first_name'], DeclaredReport::$trace);
+    self::assertEquals([$config->message, $config->fields], [$waiting->get_current()->message, $waiting->get_current()->fields]);
+    self::assertSame(ReportConfig::PHASES, $waiting->get_current()->saga_plan()->names);
+    self::assertSame([0, 2], [$waiting->get_current_idx(), $waiting->get_current_phase()]);
+
+    // 2. A dispatch that is not the answer changes nothing; the answer resends once.
+    $handler()->run($host->workflows()->get_by_id($id));
+    self::assertCount(2, DeclaredReport::$trace);
+    $handler()->answer($host->workflows()->get_by_id($id));
+    self::assertSame('resend:Crème "brûlée"', DeclaredReport::$trace[2] ?? null);
+    self::assertCount(3, DeclaredReport::$trace, 'nothing was asked or primed again');
+    self::assertTrue($host->workflows()->get_by_id($id)->is_complete());
+
+    // 3. A row from an engine that advanced on waiting: phase 3, no work items.
+    $wait = BehaviourExecutionResult::builder($config, 2)(true, 'waiting', BehaviourExecutionStatus::waiting);
+    $older = new BehaviourWorkflow(null, 1, 'conformance.report', [$config], [$wait], 0, 3);
+    $host->workflows()->save($older);
+    DeclaredReport::$trace = [];
+    $handler()->answer($host->workflows()->get_by_id((int) $older->get_id()));
+    self::assertSame(['resend:Crème "brûlée"'], DeclaredReport::$trace);
+    self::assertTrue($host->workflows()->get_by_id((int) $older->get_id())->is_complete());
+  }
+
+  #[TestDox('a stored run with a behaviour the handler does not declare is refused and stays active, with no work items')]
+  public function test_a_declared_handler_leaves_a_foreign_run_as_stored(): void {
+    $host = $this->work_items();
+    BaseBehaviourConfig::register_type(GrantConfig::TYPE, GrantConfig::class);
+    BaseBehaviourConfig::register_type(ReportConfig::TYPE, ReportConfig::class);
+    DeclaredReport::$trace = [];
+    $run = new BehaviourWorkflow(null, 1, 'conformance.report', [new ReportConfig('m', []), new GrantConfig()]);
+    $host->workflows()->save($run);
+    $id = (int) $run->get_id();
+
+    $handler = new DeclaredReport($host->workflows(), $host->work_items());
+    self::assertInstanceOf(InvariantException::class, self::thrown(static fn () => $handler->run($host->workflows()->get_by_id($id))));
+
+    $stored = $host->workflows()->get_by_id($id);
+    self::assertTrue($stored->is_active());
+    self::assertSame([0, 1, []], [$stored->get_current_idx(), $stored->get_current_phase(), $stored->get_behaviour_results()]);
+    self::assertCount(0, $host->work_items()->get_for_step($id, 0, 1));
+    self::assertSame([], DeclaredReport::$trace);
   }
 
   protected function work_items(): WorkItemHost {

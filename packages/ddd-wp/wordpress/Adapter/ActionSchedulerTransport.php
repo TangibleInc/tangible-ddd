@@ -26,9 +26,11 @@ use TangibleDDD\Runtime\Outbox\IOutboxStore;
  * not store it) is returned as '0', which the relay treats as a rejection
  * (CONF-4). A missing Action Scheduler throws TransportRejected.
  *
- * shares_connection(): true for the wpdb outbox store, since both write
- * through the global $wpdb; the relay then runs submit + accept in one
- * WpdbTransactionBoundary transaction, so relay failures are DB errors only.
+ * shares_connection(): true for the wpdb outbox store while it writes
+ * through the global $wpdb, as Action Scheduler does; the relay then runs
+ * submit + accept in one WpdbTransactionBoundary transaction, so relay
+ * failures are DB errors only. A store on a connection the consumer
+ * supplied does not share it: the relay submits, then accepts.
  */
 final class ActionSchedulerTransport implements ITransport {
 
@@ -46,6 +48,6 @@ final class ActionSchedulerTransport implements ITransport {
   }
 
   public function shares_connection(IOutboxStore $store): bool {
-    return $store instanceof WpdbOutboxStore;
+    return $store instanceof WpdbOutboxStore && $store->shares_wpdb();
   }
 }

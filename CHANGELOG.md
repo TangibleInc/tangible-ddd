@@ -2,6 +2,22 @@
 
 All notable changes to `tangible/ddd` and the packages split out of it. One version line covers every package.
 
+## 0.9.5 (2026-12-28)
+
+- **A workflow handler can declare the behaviours it executes** ([ADR 0024](docs/adr/0024-a-handler-declares-the-behaviours-it-executes.md), [guide](docs/declared-behaviours.md), #104). Extend the new `AttributedWorkflowHandler`, name a vocabulary with `#[Honours]`, and give each config class a `#[Behaviour]` method; a multi-phase behaviour returns `Saga::sequence(...)`. `BehaviourContract::compile()` checks the declaration without building the handler, for boot and for a consumer test. What a run still has to do is checked before its next save, schedule or effect, and a run the handler cannot honour stays as it was stored. Existing handlers keep working as they are.
+- **A run can keep the phase order it started with** ([ADR 0025](docs/adr/0025-persist-symbolic-saga-plans.md), #105). A config that implements `IPlannedSagaBehaviour` stores its phase names in the run, and `Saga::named(...)` runs them in that order after the code has moved on. Opt-in per config.
+- **Behaviour change: a stored workflow that cannot be read in full is refused.** The WordPress, PDO and Symfony repositories used to drop a config or result they could not decode, so the run went on with the next behaviour in its place. They now throw `InvariantException` with the workflow id and the index. Keep the config class of every type that is still in stored rows registered. A consumer with its own workflow repository gets the same check from `WorkflowJson`.
+- **`WorkflowHandler::validate_workflow()`** is a new protected hook that does nothing by default. A subclass that already has a method with that name has to rename it.
+- **The agent skill and the guides it links to ship in the Composer package**, with new guidance on who owns a decision and how to recover from a partial failure ([ADR 0023](docs/adr/0023-review-decision-ownership-and-recovery.md), #96).
+- **The loader entry is `loader/tangible-ddd-0_9_5.php`**, and the registration functions are `tangible_ddd_register_0_9_5` and `tangible_ddd_initialize_0_9_5`. No schema change: the schema version stays 11.
+
+## 0.9.4 (2026-12-11)
+
+- **A WordPress consumer can supply the connection its outbox writes on** ([ADR 0022](docs/adr/0022-a-consumer-supplies-its-outbox-connection.md), #89, #90). A config that implements the new `IProvidesHostConnection::host_connection()` gets `OutboxRepository` and `WpdbOutboxStore` running on that connection, so an integration event commits and rolls back with the command's own transaction even when the consumer's repositories use Doctrine. A config that doesn't implement it gets the new `WpdbHostConnection`, which is the same `$wpdb` as before. The fenced store comes with it, and the relay shares a transaction with Action Scheduler only while the store is on `$wpdb`. Processes, wakeups and touches stay on `$wpdb`: start a process from a fact with `#[StartsOn]`, not in-band inside a command. The framework ships no DBAL adapter; `HostConnectionContract` in ddd-conformance tests one.
+- **`IHostConnection` moves to `TangibleDDD\Runtime`.** `TangibleDDD\Defaults\Pdo\IHostConnection` keeps its name and extends it, so `PdoConnection` and the PDO stores are unchanged.
+- **Behaviour change: a failed outbox write throws.** Up to 0.9.3, `OutboxRepository::write()` ignored a failed insert and the event was lost. It now throws `OutboxWriteFailed`, on `$wpdb` too, so the command fails and its transaction rolls back.
+- **The loader entry is `loader/tangible-ddd-0_9_4.php`**, and the registration functions are `tangible_ddd_register_0_9_4` and `tangible_ddd_initialize_0_9_4`. No schema change: the schema version stays 11.
+
 ## 0.9.3 (2026-12-03)
 
 - **WordPress 6.6 is the floor** ([ADR 0021](docs/adr/0021-wordpress-6-6-is-the-floor.md)). The plugin header says `Requires at least: 6.6`, the minimum tangible-lms and tangible-quiz already declare, and the full gate runs the WordPress integration suite on 6.6.12 as well as on 7.1.2 (`wp-integration-floor`).

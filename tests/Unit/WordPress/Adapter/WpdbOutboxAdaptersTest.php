@@ -13,6 +13,7 @@ use TangibleDDD\Runtime\Outbox\OutboxRecord;
 use TangibleDDD\Runtime\Outbox\OutboxRowNotFound;
 use TangibleDDD\Runtime\Outbox\OutboxWriteFailed;
 use TangibleDDD\Tests\Fakes\FakeDDDConfig;
+use TangibleDDD\Tests\Fakes\SqlRecordingWpdb;
 use TangibleDDD\WordPress\Adapter\UncheckedWpdbTransactionBoundary;
 use TangibleDDD\WordPress\Adapter\WpdbOutboxAdministration;
 use TangibleDDD\WordPress\Adapter\WpdbOutboxStore;
@@ -155,7 +156,7 @@ final class WpdbOutboxAdaptersTest extends TestCase {
   }
 
   public function test_append_writes_the_absolute_due_time_and_no_relative_delay(): void {
-    $GLOBALS['wpdb'] = $db = $this->db();
+    $GLOBALS['wpdb'] = $db = new SqlRecordingWpdb();
     $config = new FakeDDDConfig();
     $store = new WpdbOutboxStore(new OutboxRepository($config, new OutboxConfig()), $config);
 
@@ -164,7 +165,7 @@ final class WpdbOutboxAdaptersTest extends TestCase {
       new \DateTimeImmutable('2026-10-01 14:30:00', new \DateTimeZone('Europe/Berlin')), max_attempts: 7,
     ));
 
-    [, $table, $row] = $db->writes[0];
+    ['table' => $table, 'row' => $row] = $db->inserts()[0];
     self::assertSame($config->table('integration_outbox'), $table);
     self::assertSame('2026-10-01 12:30:00', $row['scheduled_at'], 'stored as UTC');
     self::assertSame(0, $row['delay_seconds'], 'no relative delay for any publisher to add again (bug 3)');
@@ -175,7 +176,7 @@ final class WpdbOutboxAdaptersTest extends TestCase {
   }
 
   public function test_a_failed_append_throws(): void {
-    $GLOBALS['wpdb'] = $this->db([], false);
+    $GLOBALS['wpdb'] = new SqlRecordingWpdb('/^\s*INSERT/');
     $config = new FakeDDDConfig();
 
     $this->expectException(OutboxWriteFailed::class);

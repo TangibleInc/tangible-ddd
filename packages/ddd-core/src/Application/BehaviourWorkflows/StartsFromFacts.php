@@ -27,6 +27,7 @@ trait StartsFromFacts {
   }
 
   public function save_ignited(BehaviourWorkflow $workflow): void {
+    $this->validate_workflow($workflow);
     $this->workflow_repo->save($workflow);
   }
 

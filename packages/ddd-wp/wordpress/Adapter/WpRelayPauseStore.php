@@ -120,8 +120,8 @@ final class WpRelayPauseStore implements IRelayPauseStore {
 
   /**
    * The SQL condition that excludes paused event types, for the outbox
-   * claim: [sql, params]; sql is '' when nothing is paused and null when a
-   * wildcard holds everything.
+   * claim: [sql, params], with `?` placeholders (IHostConnection); sql is
+   * '' when nothing is paused and null when a wildcard holds everything.
    *
    * @return array{0: ?string, 1: list<string>}
    */
@@ -135,7 +135,7 @@ final class WpRelayPauseStore implements IRelayPauseStore {
     }
     $db = self::db();
     $like = array_map(static fn (string $s) => strtr($db->esc_like($s), ['*' => '%', '?' => '_']), $selectors);
-    return [' AND NOT (' . implode(' OR ', array_fill(0, count($like), 'event_type LIKE %s')) . ')', $like];
+    return [' AND NOT (' . implode(' OR ', array_fill(0, count($like), 'event_type LIKE ?')) . ')', $like];
   }
 
   private function table(): string {

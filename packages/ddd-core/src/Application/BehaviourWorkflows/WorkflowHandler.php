@@ -38,6 +38,15 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
   use RescheduleAware;
   use \TangibleDDD\Application\Events\RaisesEvents;
 
+  /**
+   * How often an item may run in one phase before its failure is final; the
+   * first run counts. 0 or 1: a failed item is never run again. An item
+   * forked into a child run starts over there, once.
+   *
+   * A retry repeats the whole of execute_one() for that item, and its first
+   * command keeps its id (item_command_id()). A handler that cannot repeat an
+   * item safely redeclares this as 0, or returns `skipped` for that failure.
+   */
   public static int $max_retries = 3;
   public static int $reschedule_interval = 5;
   public static int $fork_delay_seconds = 30;
@@ -82,6 +91,10 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
     if (empty($workflows)) {
       $this->no_workflows();
       return $this->result;
+    }
+
+    foreach( $workflows as $wf ) {
+      $this->validate_workflow($wf);
     }
 
     $first = array_shift($workflows);
@@ -140,7 +153,19 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
 
   protected function no_workflows(): void {}
 
+  /**
+   * Refuse a run this handler cannot execute, by throwing. Nothing by default.
+   *
+   * Called for every run get_workflows() returned before any of them starts,
+   * at the start of handle_workflow(), and before a fact-started run is
+   * saved. An exception here reaches the caller and leaves the run as it was
+   * stored; it does not mark it failed. A consumer that saves a run or
+   * releases its waiting items itself calls this first.
+   */
+  protected function validate_workflow(BehaviourWorkflow $workflow): void {}
+
   protected function handle_workflow(BehaviourWorkflow $workflow): void {
+    $this->validate_workflow($workflow);
     $this->current_workflow = $workflow;
     $reschedule = false;
 
@@ -173,6 +198,9 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
       }
 
       if (!$complete && $this->needs_rescheduling($result)) {
+        if( $result->status === BehaviourExecutionStatus::failed ) {
+          $this->return_failed_items_to_pending($workflow);
+        }
         $reschedule = true;
         break;
       }
@@ -197,17 +225,29 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
     }
   }
 
+  /**
+   * Whether the run goes on in a later dispatch. True for a failed step means
+   * its failed items run again, so running out of time must not grant that.
+   */
   protected function needs_rescheduling(BehaviourExecutionResult $result): bool {
-    if ($this->resources_exceeded()) return true;
-
-    if (
-      $result->status === BehaviourExecutionStatus::failed
-      && static::$max_retries > $result->get_count_retries()
-    ) {
-      return true;
+    if( $result->status === BehaviourExecutionStatus::failed ) {
+      return static::$max_retries > $result->get_count_phase_failures();
     }
+    return $this->resources_exceeded();
+  }
 
-    return false;
+  /**
+   * Only pending items run, so a failed step is retried by making its failed
+   * items pending again. They keep their attempts and last_error; the items
+   * that did not fail stay as they are.
+   */
+  private function return_failed_items_to_pending(BehaviourWorkflow $workflow): void {
+    $items = $this->item_repo->get_for_step($workflow->get_id(), $workflow->get_current_idx(), $workflow->get_current_phase());
+    foreach( $items->failed() as $item ) {
+      $item->status = WorkItemStatus::pending;
+      $item->updated_at = null;
+      $this->item_repo->save($item);
+    }
   }
 
   protected function execute_step(
