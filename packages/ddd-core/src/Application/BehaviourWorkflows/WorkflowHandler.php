@@ -227,10 +227,10 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
         break;
       }
 
-      if (!$complete && $this->needs_rescheduling($result)) {
-        if( $result->status === BehaviourExecutionStatus::failed ) {
-          $this->return_failed_items_to_pending();
-        }
+      // A failed step is scheduled only with something to run, whatever a
+      // subclass answers: otherwise it would fail the same way for ever.
+      if( !$complete && $this->needs_rescheduling($result)
+        && ($result->status !== BehaviourExecutionStatus::failed || $this->return_failed_items_to_pending()) ) {
         $reschedule = true;
         break;
       }
@@ -269,9 +269,12 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
       : $this->resources_exceeded();
   }
 
-  /** The failed items of the step the run stands at that may run again. */
+  /** The failed items of the step the run stands at that may run again. None once the run was given up. */
   private function items_with_tries_left(): WorkItemList {
     $run = $this->current_workflow;
+    if( $run->is_failed() ) {
+      return new WorkItemList([]);
+    }
     return $this->item_repo->get_for_step((int) $run->get_id(), $run->get_current_idx(), $run->get_current_phase())
       ->failed()
       ->filter(static fn(WorkItem $item) => $item->attempts < static::$max_retries, clone: true);
@@ -281,13 +284,17 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
    * Only pending items run, so a failed step is retried by making its failed
    * items pending again. They keep their attempts and last_error; the items
    * that did not fail, or are out of tries, stay as they are.
+   *
+   * @return bool whether there was any
    */
-  private function return_failed_items_to_pending(): void {
-    foreach( $this->items_with_tries_left() as $item ) {
+  private function return_failed_items_to_pending(): bool {
+    $items = $this->items_with_tries_left();
+    foreach( $items as $item ) {
       $item->status = WorkItemStatus::pending;
       $item->updated_at = null;
       $this->item_repo->save($item);
     }
+    return !$items->empty();
   }
 
   protected function execute_step(
@@ -385,7 +392,12 @@ abstract class WorkflowHandler implements IReturningCommandHandler {
         $this->item_command_id($work_item),
         fn () => $this->execute_one($config, $work_item, $previous),
       );
+      $tries = $work_item->attempts;
       $this->apply_result_to_item($work_item, $result);
+      if( $work_item->status === WorkItemStatus::failed ) {
+        // A subclass may override the call above and count nothing.
+        $work_item->attempts = max($work_item->attempts, $tries + 1);
+      }
       $this->ran[$work_item->item_key] = $work_item->status->value;
       if( $this->parking !== null ) {
         return null; // the only item of its step; it is saved with its wait

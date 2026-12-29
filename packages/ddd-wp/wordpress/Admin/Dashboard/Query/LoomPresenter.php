@@ -52,9 +52,9 @@ final class LoomPresenter {
           $counts[$seg] = ($counts[$seg] ?? 0) + 1;
         }
       }
-      // A step can fail as a whole, by an exception, with no item to blame.
-      $errors += count(array_keys($step['items'], 'failed', true)) ?: (int) ($step['status'] === 'failed');
+      $errors += count(array_keys($step['items'], 'failed', true));
     }
+    $ended = $steps[array_key_last($steps)]['status'] ?? null;
     usort($reached, static fn(array $a, array $b): int => [$a['seg'], $a['cell']] <=> [$b['seg'], $b['cell']]);
 
     return [
@@ -62,9 +62,10 @@ final class LoomPresenter {
       'to' => $reached === [] ? null : $reached[array_key_last($reached)],
       'keys' => $keys,
       'spans' => array_map(static fn(int $seg): array => ['seg' => $seg, 'count' => $counts[$seg]], array_keys($counts)),
-      'errors' => $errors,
-      'cut' => in_array('batched', array_column($steps, 'status'), true),
-      'waiting' => ($steps[array_key_last($steps)]['status'] ?? null) === 'waiting',
+      // A step can fail as a whole, by an exception, with no item to blame.
+      'errors' => $errors ?: (int) ($ended === 'failed'),
+      'cut' => $ended === 'batched',
+      'waiting' => $ended === 'waiting',
     ];
   }
 

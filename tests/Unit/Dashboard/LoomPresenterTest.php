@@ -87,6 +87,21 @@ final class LoomPresenterTest extends TestCase {
     self::assertSame(1, $loom['brackets'][0]['errors']);
   }
 
+  /** One pass can take several chunks: the failure is in the first, and the last one closes the step. */
+  public function test_a_step_that_took_several_chunks_is_judged_by_how_it_ended(): void {
+    $workflow = ['behaviour_configs' => [['type' => 'notify']], 'items' => [self::item(0, 'm', 'failed'), self::item(0, 'n')]];
+
+    [$failed] = (new LoomPresenter())->present($workflow, [
+      self::pass('cmd-1', self::step(0, 1, 'batched', ['m' => 'failed']), self::step(0, 1, 'failed', ['n' => 'done'])),
+    ])['brackets'];
+    [$stopped] = (new LoomPresenter())->present($workflow, [
+      self::pass('cmd-1', self::step(0, 1, 'batched', ['m' => 'done']), self::step(0, 1, 'batched', ['n' => 'done'])),
+    ])['brackets'];
+
+    self::assertSame([1, false], [$failed['errors'], $failed['cut']], 'one item failed, and nothing was left to do');
+    self::assertSame([0, true], [$stopped['errors'], $stopped['cut']]);
+  }
+
   /** A partial failure moves the failed item to a child run, and its cell with it. */
   public function test_an_item_that_moved_to_a_fork_is_still_named_by_its_pass(): void {
     $loom = (new LoomPresenter())->present(

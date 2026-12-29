@@ -230,8 +230,9 @@ For a prefix such as `acme_orders`, the framework maintains these WordPress tabl
 - `acme_orders_behaviour_workflows`, `acme_orders_behaviour_workflows_meta`, `acme_orders_behaviour_workflow_items`
 - from schema v10 (0.9): `acme_orders_ddd_wakeups`, `acme_orders_ddd_delivery_ledger`, `acme_orders_ddd_relay_pauses`
 - from schema v12: `acme_orders_behaviour_workflow_waits`, `acme_orders_behaviour_workflow_wait_routes`
+- from schema v13: `acme_orders_behaviour_workflow_passes`
 
-Schema v8 (`command_audit.intents`, shared with 0.6.13), v10, v11 and v12 are additive only, and a 0.6 copy tolerates them.
+Schema v8 (`command_audit.intents`, shared with 0.6.13) and v10 to v13 are additive only, and a 0.6 copy tolerates them.
 
 ### The outbox on your own connection
 

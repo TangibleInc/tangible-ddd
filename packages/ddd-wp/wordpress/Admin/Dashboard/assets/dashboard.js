@@ -861,7 +861,8 @@
       // The passes as a table, for the trace drawer and the workflows screen.
       function loomLedger(loom){
         if(!loom.brackets.length){
-          return loom.segments.length?'<div class="idm" style="margin-top:14px">No passes on record: the run is older than 0.9.7, or audit was off.</div>':'';
+          var tried=loom.segments.some(function(s){ return s.items.some(function(it){ return it.attempts>0; }); });
+          return tried?'<div class="idm" style="margin-top:14px">No passes on record. They are kept from 0.9.7 on, by the audit.</div>':'';
         }
         return '<div class="jlbl" style="margin-top:14px">pass ledger</div>'
           +'<table class="loom-ledger"><tr><th>pass</th><th>worked on</th><th>items</th><th>result</th></tr>'
