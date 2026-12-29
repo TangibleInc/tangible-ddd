@@ -48,8 +48,7 @@ have drained.
 - Changes to `LongProcess` or `ProcessRunner`.
 - Removing `behaviour_results`, or changing how the dashboard draws past
   passes. Both follow later; nothing here depends on them.
-- Recovering a run whose PHP process died in the middle of a phase. No run is
-  recovered from that today.
+- Recovering a run whose PHP process died in a pass that no wake started.
 
 It has failed, even if it works, when a consumer still needs its own registry
 of who waits for what, or has to know that events can arrive late or twice.
@@ -213,8 +212,14 @@ The runner opens this transaction itself, or joins one that is already open. The
 consumer's command does not have to be transactional, and Cred's must not be,
 because it makes an HTTP call.
 
+Before it commits, the runner reads the run and the item back and rolls back
+when they are not what it saved. The WordPress repositories ignore a failed
+write, and consumers bring their own repositories, so a save that returns is no
+proof. Closing a wait does the same.
+
 Refused as `IncorrectUsage`: a waiting step with any number of work items other
-than one, and a host or schema without wait storage.
+than one. A host or schema without wait storage is refused earlier, when the
+saga is built, so no invitation goes out for a wait that cannot open.
 
 ### An event arrives
 
@@ -228,31 +233,43 @@ event can wake any number of runs, and an event nobody waits for does nothing.
 1. Load the wait by its id. If it is gone, stop: the wake is late or repeated.
 2. Build the consumer's command with `wake_command()` and send it.
 3. The consumer loads what it needs and returns the run from `get_workflows()`.
-4. The framework checks that the wait belongs to that run and that the run still
-   stands at that phase. If the run has ended or is gone, it deletes the wait.
+4. The framework checks that the run still stands at that phase. If the run has
+   ended or stands elsewhere, it deletes the wait.
 5. It runs the phase again.
    - **Still waiting:** nothing is saved. At the limit, `WaitLimit` decides.
-   - **Any other answer:** one transaction deletes the wait, settles the item
-     and moves the run on. Deleting is the gate: if two wakes get this far, only
-     the one whose delete removes the row goes on.
-6. The run continues in the same dispatch, like any other.
+   - **Completed, skipped or cancelled:** one transaction marks the wait
+     *settled* by this wake, settles the item, stores the phase's own result and
+     moves the run on. Marking is the gate: of two wakes that get this far, only
+     the one that changes the row goes on.
+   - **`InvariantException`:** as in any phase, the run fails. The wait is
+     deleted with it.
+6. The run continues in the same dispatch, like any other. When the dispatch
+   returns, the settled wait is deleted.
 
-If the consumer returns no run, the wait stays and nothing is lost.
+**While the wait is open, a wake that fails is safe to repeat,** because asking
+has no effects. That covers anything thrown, a consumer that returns no run, and
+`failed` from the phase, which here means "cannot tell yet": the wait stays open
+and keeps its due time. Such a wake is retried with the existing backoff and,
+once its attempts are spent, listed for an operator. Being asked again is not an
+attempt of the item.
 
-If anything throws before the wait is deleted, the wake is retried with the
-existing wakeup backoff. After 10 attempts it is listed for an operator, like a
-process wake. After the wait is deleted, a failure is an ordinary failure of the
-phase that ran.
+**Once the wait is settled, a repeat could do something twice,** so it follows
+the rule for long processes: continue what has not started, report what has.
 
-`failed` from a waiting phase closes the wait and follows the normal retry
-rules. The retry asks the phase again and may open a new wait. Being asked again
-does not count as an attempt.
+- The process died before the next phase began: the retried wake goes on.
+- It died later, or something was thrown: the wait is marked *interrupted* and
+  the wake goes to the operator list at once, without further tries. Re-arming
+  it goes on from where the run stands.
+
+Only the wake that settled a wait may go on from it. Any other finds nothing to
+do.
 
 ### Any other dispatch
 
-A dispatch that is not a wake for the open wait returns before it saves
-anything. That covers a bare workflow id, a redelivered start and a Symfony
-continuation.
+While a wait is open, a dispatch that is not a wake for it returns before it
+saves anything. That covers a bare workflow id, a redelivered start and a
+Symfony continuation. Once the wait is settled or interrupted, such a dispatch
+takes the run over and deletes the wait.
 
 ### Runs parked by 0.9.5
 
@@ -273,23 +290,27 @@ alarms today. This does not settle ADR 0011.
 Two tables per consumer, on the connection that holds the runs. That connection
 must also hold the work items and the wakeups.
 
-- `behaviour_workflow_waits`: id, workflow id (unique), handler class, behaviour
-  index, phase, the mechanism as JSON, limit policy, due time, opened time, and
-  the blog id on WordPress.
+- `behaviour_workflow_waits`: id, workflow id, state (open, settled,
+  interrupted), the wake that settled it, handler class, behaviour index, phase,
+  the mechanism as JSON, limit policy, due time, opened time, the run's
+  correlation, and the blog id on WordPress. The database allows one open wait
+  per run.
 - `behaviour_workflow_wait_routes`: wait id, event class, await key; indexed by
   class and key.
 
-A closed wait is deleted. What happened stays in the run's results.
+What happened stays in the run's results, with the reason the phase gave.
 
-Wakes are `IWakeupScheduler` intents of a new `WakeKind`, keyed `wait:{id}:due`,
-`wait:{id}:look` and `wait:{id}:event:{event id}`, so scheduling one twice does
-nothing. They need a scheduler that carries events (`ICarriesFacts`). On
-WordPress they fire on a hook of their own, so an older framework copy never
-handles them.
+Wakes are `IWakeupScheduler` intents of the existing kind `continue`, with no
+process id and the keys `wait:{id}:due`, `wait:{id}:look` and
+`wait:{id}:event:{event id}`. A new kind would be tidier, but an older copy
+fails on a kind it does not know while it reads the whole batch, and stops
+waking long processes too. Wakes for events need a scheduler that carries them
+(`ICarriesFacts`). On WordPress they fire on a hook of their own.
 
 Repository interfaces gain no methods. Cred has its own workflow repository, and
-it must keep working unchanged. The wait store is a new port that hosts provide
-through `HostDefaults`, as the process ports are.
+it must keep working unchanged. The wait store is a new port. A handler gets it
+through `HostDefaults` on WordPress and by setter injection on Symfony, as
+workflow continuations are there.
 
 The port also answers `is_awaited($event_class, $await_key)`. A consumer that
 would publish one event per imported user can ask first. An edit skipped that
@@ -300,14 +321,15 @@ way is still found, because the look runs after the wait opens.
 - **WordPress:** schema version 12 adds the tables. A site whose migration has
   not run refuses to open a wait. Handlers are registered with a container tag
   and a compiled catalogue, like long processes.
-- **Symfony:** a new schema script adds the tables and allows the new wake kind.
-  Handlers are found by interface, and their subscribers join the compiled
-  subscription map.
+- **Symfony:** a new schema script adds the tables. Handlers are found by
+  interface, and their subscribers join the compiled subscription map. Its
+  wakeup handler learns that a wake for an open wait may always be retried and
+  one for an interrupted run may not.
 - **In memory:** a store for tests and conformance.
 
 **Rolling back** the framework while waits are open leaves those runs parked,
-because an older copy does not know the wakes. The upgrade notes say to stop
-starting new runs and let waits drain first.
+because an older copy cannot run their wakes. Long processes are not affected.
+The upgrade notes say to stop starting new runs and let waits drain first.
 
 ## Operators
 
@@ -331,8 +353,10 @@ Conformance scenarios on the in-memory, WordPress and Symfony hosts:
 - open, wake and finish across fresh processes;
 - a rollback at every write of opening and of closing;
 - two real connections racing: event against event, event against due wake;
-- a wake that throws, retries and is exhausted;
-- a process killed after opening and before the look.
+- a wake that throws while the wait is open: still open, listed for an operator
+  once its attempts are spent, and finished after a re-arm;
+- a process killed after opening and before the look, after settling and before
+  the next phase, and in the middle of the next phase.
 
 Then Cred, on a branch against this one, before the release:
 

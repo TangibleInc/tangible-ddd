@@ -197,9 +197,9 @@ final readonly class BehaviourContract {
       if( isset($methods[$config]) ) {
         throw new IncorrectUsage(sprintf('%s: both %s and %s execute %s', $handler, $methods[$config][0], $method->name, $config));
       }
-      $answer = is_subclass_of($config, ISagaBehaviour::class) ? Saga::class : BehaviourExecutionResult::class;
-      if( !self::is_exactly($method->getReturnType(), $answer) ) {
-        throw new IncorrectUsage("$label must return $answer");
+      $answers = is_subclass_of($config, ISagaBehaviour::class) ? [Saga::class] : [BehaviourExecutionResult::class, Result::class];
+      if( !array_filter($answers, static fn(string $answer) => self::is_exactly($method->getReturnType(), $answer)) ) {
+        throw new IncorrectUsage("$label must return " . implode(' or ', $answers));
       }
       $methods[$config] = [$method->name, $method->getNumberOfParameters()];
     }

@@ -100,6 +100,6 @@ abstract class AttributedWorkflowHandler extends WorkflowHandler {
     $answer = $execute(array_slice([$config, $item, $previous], 0, $count));
 
     // The contract pairs a Saga return with an ISagaBehaviour config.
-    return $answer instanceof Saga ? $answer->current($config, $item->phase) : $answer;
+    return $answer instanceof Saga ? $answer->current($config, $item->phase) : Result::stored($answer, $config, $item->phase);
   }
 }
