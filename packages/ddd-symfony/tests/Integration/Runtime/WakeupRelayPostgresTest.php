@@ -133,6 +133,36 @@ final class WakeupRelayPostgresTest extends PostgresTestCase {
     self::assertSame(0, (int) $this->db->fetchOne('SELECT count(*) FROM ddd_wakeups'));
   }
 
+  /**
+   * What a run does behind its wait can be mail or an HTTP call, so two workers
+   * must not both get there. The message whose lease was taken over does not
+   * start; the other one starts with a whole lease ahead of it.
+   */
+  public function test_the_wake_of_a_workflow_wait_starts_only_on_a_lease_it_still_has(): void {
+    $this->schedule(new WakeupIntent(WakeKind::Continue, 'acme', null, null, null, $this->clock->now(), 'wait:' . str_repeat('a', 32) . ':look'));
+    $this->relay()->run_once(10);
+    $this->clock->advance('+301 seconds');
+    $this->relay()->run_once(10);
+    [$stale, $current] = $this->sent();
+    $this->clock->advance('+200 seconds');
+
+    $target = new RecordingWakeTarget();
+    self::assertSame(ProcessWakeupHandler::LEASE_LOST, ($this->handler($target))($stale));
+    self::assertSame([], $target->woken);
+
+    $slow = new class(fn () => $this->clock->advance('+299 seconds'), fn () => $this->relay()->run_once(10)->projected) implements IProcessWakeTarget {
+      /** @var list<string>|null */
+      public ?array $sent_again = null;
+      public function __construct(private \Closure $work, private \Closure $relay) {}
+      public function wake(WakeupIntent $intent): void {
+        ($this->work)();
+        $this->sent_again = ($this->relay)();
+      }
+    };
+    self::assertSame(ProcessWakeupHandler::COMPLETED, ($this->handler($slow))($current));
+    self::assertSame([], $slow->sent_again, 'the lease counts from the start of the work, not from the queueing');
+  }
+
   public function test_a_lock_or_fence_failure_retries_with_backoff(): void {
     $this->schedule(WakeupIntent::continuation('acme', 5, 0, $this->clock->now()));
     $this->relay()->run_once(10);

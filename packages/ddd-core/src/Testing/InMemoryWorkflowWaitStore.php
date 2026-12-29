@@ -59,10 +59,12 @@ final class InMemoryWorkflowWaitStore implements IWorkflowWaitStore, InMemoryTra
     return true;
   }
 
-  public function interrupt(string $id): void {
-    if (($this->rows[$id][0]->state ?? null) === WaitState::Settled) {
-      $this->rows[$id][0] = $this->rows[$id][0]->in_state(WaitState::Interrupted);
+  public function move(string $id, WaitState $from, WaitState $to): bool {
+    if (($this->rows[$id][0]->state ?? null) !== $from) {
+      return false;
     }
+    $this->rows[$id][0] = $this->rows[$id][0]->in_state($to);
+    return true;
   }
 
   public function delete(string $id): void {

@@ -8,6 +8,7 @@ use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
 use TangibleDDD\Application\BehaviourWorkflows\WaitState;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWait;
 use TangibleDDD\Infra\IDDDConfig;
+use TangibleDDD\Runtime\Support\Log;
 
 /**
  * The wp IWorkflowWaitStore on schema v12: `{prefix}_behaviour_workflow_waits`
@@ -52,11 +53,11 @@ final class WpdbWorkflowWaitStore implements IWorkflowWaitStore {
   }
 
   public function find(string $id): ?WorkflowWait {
-    return $this->read(self::db()->prepare("SELECT * FROM `{$this->waits()}` WHERE id = %s", $id))[0] ?? null;
+    return $this->one(self::db()->prepare("SELECT * FROM `{$this->waits()}` WHERE id = %s", $id));
   }
 
   public function open_wait_of(int $workflow_id): ?WorkflowWait {
-    return $this->read(self::db()->prepare("SELECT * FROM `{$this->waits()}` WHERE open_workflow_id = %d", $workflow_id))[0] ?? null;
+    return $this->one(self::db()->prepare("SELECT * FROM `{$this->waits()}` WHERE open_workflow_id = %d", $workflow_id));
   }
 
   public function awaiting(array $event_classes, ?string $await_key): array {
@@ -68,12 +69,22 @@ final class WpdbWorkflowWaitStore implements IWorkflowWaitStore {
       }
     }
     $in = implode(', ', array_fill(0, count($keys), '%s'));
-    return $this->read(self::db()->prepare(
+    $rows = self::db()->get_results(self::db()->prepare(
       "SELECT w.* FROM `{$this->waits()}` w
        WHERE w.state = 'open' AND w.id IN (SELECT r.wait_id FROM `{$this->routes()}` r WHERE r.route_key IN ($in))
        ORDER BY w.opened_at, w.id",
       ...$keys
     ));
+    $this->assert_read();
+    $waits = [];
+    foreach (is_array($rows) ? $rows : [] as $row) {
+      try {
+        $waits[] = self::wait_from_row($row);
+      } catch (\Throwable $e) {
+        Log::write(null, "[ddd-workflow] the wait of workflow #{$row->workflow_id} cannot be read, so no event wakes it: {$e->getMessage()}", 'error');
+      }
+    }
+    return $waits;
   }
 
   public function settle(string $id, string $wake_key): bool {
@@ -84,8 +95,13 @@ final class WpdbWorkflowWaitStore implements IWorkflowWaitStore {
     ), "settle wait $id") === 1;
   }
 
-  public function interrupt(string $id): void {
-    $this->write(self::db()->prepare("UPDATE `{$this->waits()}` SET state = 'interrupted' WHERE id = %s AND state = 'settled'", $id), "interrupt wait $id");
+  public function move(string $id, WaitState $from, WaitState $to): bool {
+    return $this->write(self::db()->prepare(
+      "UPDATE `{$this->waits()}` SET state = %s WHERE id = %s AND state = %s",
+      $to->value,
+      $id,
+      $from->value
+    ), "move wait $id to {$to->value}") === 1;
   }
 
   public function delete(string $id): void {
@@ -106,11 +122,14 @@ final class WpdbWorkflowWaitStore implements IWorkflowWaitStore {
     return sha1(ltrim($event_class, '\\') . "\0" . $await_key);
   }
 
-  /** @return list<WorkflowWait> */
-  private function read(string $sql): array {
-    $rows = self::db()->get_results($sql);
+  private function one(string $sql): ?WorkflowWait {
+    $row = self::db()->get_row($sql);
     $this->assert_read();
-    return array_map(static fn (object $row) => new WorkflowWait(
+    return is_object($row) ? self::wait_from_row($row) : null;
+  }
+
+  private static function wait_from_row(object $row): WorkflowWait {
+    return new WorkflowWait(
       (string) $row->id,
       (int) $row->workflow_id,
       (string) $row->handler,
@@ -123,7 +142,7 @@ final class WpdbWorkflowWaitStore implements IWorkflowWaitStore {
       $row->correlation_id === null ? null : (string) $row->correlation_id,
       WaitState::from((string) $row->state),
       $row->settled_by === null ? null : (string) $row->settled_by,
-    ), is_array($rows) ? $rows : []);
+    );
   }
 
   /** wpdb answers a failed read like an empty one; only last_error tells (it is reset per query). */

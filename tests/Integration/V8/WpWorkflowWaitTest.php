@@ -13,6 +13,8 @@ use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\IncorrectUsage;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\Scheduling\IWakeupScheduler;
+use TangibleDDD\Runtime\Scheduling\WakeKind;
+use TangibleDDD\Runtime\Scheduling\WakeupIntent;
 use TangibleDDD\Tests\Integration\V8\Fakes\V8Fact;
 use TangibleDDD\Tests\Integration\V8\Fakes\WaitingConfig;
 use TangibleDDD\Tests\Integration\V8\Fakes\WaitingWorkflow;
@@ -198,6 +200,158 @@ final class WpWorkflowWaitTest extends V8TestCase {
     self::assertSame(0, $this->waits());
   }
 
+  /** Run $work with the statements that match $broken failing, as MySQL would fail them. */
+  private function while_failing(string $broken, \Closure $work, int $times = 1): void {
+    $break = static function (string $sql) use ($broken, &$times): string {
+      return str_contains($sql, $broken) && $times-- > 0 ? 'UPDATE no_such_table SET x = 1' : $sql;
+    };
+    add_filter('query', $break);
+    $quiet = $this->wpdb->suppress_errors(true);
+    try {
+      $work();
+    } finally {
+      remove_filter('query', $break);
+      $this->wpdb->suppress_errors($quiet);
+    }
+  }
+
+  /** The interruption is stored, the wake is not taken off its schedule. The sweep of a later tick must not run the phase again. */
+  public function test_an_interrupted_run_stays_put_when_its_wake_comes_back_by_itself(): void {
+    $this->installed();
+    WaitingWorkflow::begin();
+    WaitingWorkflow::$answered = true;
+    WaitingWorkflow::$breaks = [new \RuntimeException('timed out after sending')];
+    $this->while_failing("status = 'exhausted', attempts = attempts + 1", fn () => $this->fire_due());
+    self::assertSame('firing', $this->wakes()['look']['status']);
+    $scheduler = HostDefaults::for(IWakeupScheduler::class, $this->config);
+    self::assertInstanceOf(WpdbWakeupScheduler::class, $scheduler);
+
+    $scheduler->reproject(new \DateTimeImmutable('+901 seconds'));
+    $scheduler->reproject(new \DateTimeImmutable('+1000 seconds'));
+    $look = array_values(array_filter($this->pendingActions(self::HOOK), static fn (object $a) => str_ends_with((string) $a->args['key'], ':look')));
+    \ActionScheduler::runner()->process_action($look[0]->id, 'ddd-v12-test');
+
+    self::assertSame(['invite', 'send'], WaitingWorkflow::$did);
+    self::assertSame('exhausted', $this->wakes()['look']['status'], 'and this time it is on the operator list');
+  }
+
+  /** Noticing an event is a delivery like a process resume: one failed query does not lose it. */
+  public function test_an_event_that_could_not_be_noticed_is_delivered_again(): void {
+    $this->installed();
+    $id = WaitingWorkflow::begin();
+    $this->fire_due();
+    WaitingWorkflow::$answered = true;
+
+    $this->while_failing("INSERT INTO `{$this->table('ddd_wakeups')}`", fn () => $this->arrives(7, 'aaaaaaaa-0000-4000-8000-000000000001'));
+
+    [$redelivery] = $this->pendingActions('ddd8it_ddd_redeliver');
+    \ActionScheduler::runner()->process_action($redelivery->id, 'ddd-v12-test');
+    $this->fire_due();
+    self::assertTrue(WaitingWorkflow::stored($id)->is_complete());
+  }
+
+  /** At-least-once delivery: the event was already the reason to ask once, and asking again must not leave a broken wake behind. */
+  public function test_an_event_delivered_again_after_its_wake_is_done_adds_nothing(): void {
+    $this->installed();
+    WaitingWorkflow::begin();
+    $this->fire_due();
+    $waits = WorkflowWaits::of_host($this->config);
+    $waits?->notice(new V8Fact(7), 'aaaaaaaa-0000-4000-8000-000000000001');
+    $this->fire_due();
+    $before = $this->wakes();
+
+    $waits?->notice(new V8Fact(7), 'aaaaaaaa-0000-4000-8000-000000000001');
+
+    self::assertSame($before, $this->wakes());
+    self::assertSame(0, $this->fire_due());
+  }
+
+  /** A deploy removed a class that one parked run also waits for. */
+  public function test_a_wait_that_cannot_be_read_keeps_no_other_run_waiting(): void {
+    $this->installed();
+    $broken = WaitingWorkflow::begin();
+    $other = WaitingWorkflow::begin();
+    $this->fire_due();
+    $this->wpdb->query("UPDATE `{$this->table('behaviour_workflow_waits')}` SET awaited = REPLACE(awaited, 'V8Fact', 'Removed') WHERE workflow_id = $broken");
+    WaitingWorkflow::$answered = true;
+
+    $this->arrives(7, 'aaaaaaaa-0000-4000-8000-000000000001');
+    $this->fire_due();
+
+    self::assertTrue(WaitingWorkflow::stored($other)->is_complete());
+    self::assertTrue(WaitingWorkflow::stored($broken)->is_active());
+  }
+
+  /**
+   * MySQL locks the gap around a key that a locking read does not find. Two
+   * runs that park at once would then deadlock, each inserting its wakes into
+   * the gap the other one holds.
+   */
+  public function test_runs_that_park_at_the_same_time_do_not_block_each_other(): void {
+    $this->installed();
+    $scheduler = HostDefaults::for(IWakeupScheduler::class, $this->config);
+    self::assertNotNull($scheduler);
+    $wake = static fn (string $id): WakeupIntent => new WakeupIntent(WakeKind::Continue, 'ddd8it', null, null, null, new \DateTimeImmutable('+1 hour'), "wait:$id:due");
+    $other = $this->another_session();
+
+    (new WpdbTransactionBoundary())->run(function () use ($scheduler, $wake, $other): void {
+      $scheduler->schedule($wake(str_repeat('a', 32)));
+      $this->committed_by($other, static fn () => $scheduler->schedule($wake(str_repeat('b', 32))));
+    });
+
+    self::assertCount(2, $this->rows("SELECT id FROM `{$this->table('ddd_wakeups')}`"));
+    $other->close();
+  }
+
+  /** The other session stored it after this transaction took its snapshot, so this one sees it only when it inserts. */
+  public function test_a_wake_that_another_session_stored_meanwhile_is_a_duplicate_not_an_error(): void {
+    $this->installed();
+    $scheduler = HostDefaults::for(IWakeupScheduler::class, $this->config);
+    self::assertNotNull($scheduler);
+    $wake = new WakeupIntent(WakeKind::Continue, 'ddd8it', null, null, null, new \DateTimeImmutable('+1 hour'), 'wait:' . str_repeat('a', 32) . ':due');
+    $other = $this->another_session();
+
+    (new WpdbTransactionBoundary())->run(function () use ($scheduler, $wake, $other): void {
+      $this->wpdb->get_var("SELECT COUNT(*) FROM `{$this->table('ddd_wakeups')}`"); // the snapshot
+      $this->committed_by($other, static fn () => $scheduler->schedule($wake));
+      $scheduler->schedule($wake);
+    });
+
+    self::assertCount(1, $this->rows("SELECT id FROM `{$this->table('ddd_wakeups')}`"));
+    $other->close();
+  }
+
+  /** Its tag is missing from the container, so no event would ever wake its runs. */
+  public function test_a_handler_that_is_not_tagged_is_refused_before_it_invites_anyone(): void {
+    $this->installCurrent();
+    register_hooks($this->config, static fn () => new ContainerBuilder());
+
+    try {
+      WaitingWorkflow::begin();
+      self::fail('expected IncorrectUsage');
+    } catch (IncorrectUsage $e) {
+      self::assertStringContainsString(WaitingWorkflowCatalog::TAG, $e->getMessage());
+    }
+    self::assertSame([], WaitingWorkflow::$did);
+  }
+
+  /** Its process wakes were never projected again by a tick, and an upgrade must not start with the oldest of them. */
+  public function test_a_consumer_with_its_own_process_repository_gets_only_its_workflow_wakes_projected(): void {
+    $this->installed();
+    $old = gmdate('Y-m-d H:i:s', time() - 90 * 86400);
+    foreach (['continue:9:1' => 9, 'wait:' . str_repeat('a', 32) . ':due' => null] as $key => $process) {
+      $this->wpdb->insert($this->table('ddd_wakeups'), [
+        'idempotency_key' => $key, 'kind' => 'continue', 'process_id' => $process, 'due_at' => $old, 'status' => 'pending', 'attempts' => 1,
+        'hook' => $process === null ? self::HOOK : 'ddd8it_process_continue', 'args' => (string) wp_json_encode(['key' => $key]), 'created_at' => $old, 'updated_at' => $old,
+      ]);
+    }
+
+    self::assertSame(1, WpRelayTick::for($this->config, $this->container_with_a_relay())->run()->reprojected);
+
+    self::assertSame([], $this->pendingActions('ddd8it_process_continue'));
+    self::assertCount(1, $this->pendingActions(self::HOOK));
+  }
+
   public function test_the_workflow_page_names_the_event_a_run_waits_for_until_it_goes_on(): void {
     $this->installed();
     WaitingWorkflow::begin();
@@ -238,19 +392,8 @@ final class WpWorkflowWaitTest extends V8TestCase {
     $store = new WpdbWorkflowWaitStore($this->config);
     $wait = $store->open_wait_of(1);
     self::assertNotNull($wait);
-    $other = new \wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
-    $other->set_prefix($this->wpdb->prefix);
-    $other->suppress_errors(true);
-    $other->query('SET SESSION innodb_lock_wait_timeout = 1');
-
-    $as_other = function (callable $work) use ($other): mixed {
-      [$mine, $GLOBALS['wpdb']] = [$GLOBALS['wpdb'], $other];
-      try {
-        return $work();
-      } finally {
-        $GLOBALS['wpdb'] = $mine;
-      }
-    };
+    $other = $this->another_session();
+    $as_other = fn (callable $work): mixed => $this->as_session($other, $work);
     $first = (new WpdbTransactionBoundary())->run(function () use ($store, $wait, $as_other): bool {
       $won = $store->settle($wait->id, 'mine');
       try {
@@ -275,6 +418,37 @@ final class WpWorkflowWaitTest extends V8TestCase {
 
     self::assertTrue($waits?->is_awaited(V8Fact::class, null));
     self::assertFalse($waits?->is_awaited('Some\Other\Fact', null));
+  }
+
+  /** A MySQL session of its own, which waits a second for a lock and then fails. */
+  private function another_session(): \wpdb {
+    $other = new \wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+    $other->set_prefix($this->wpdb->prefix);
+    $other->suppress_errors(true);
+    $other->query('SET SESSION innodb_lock_wait_timeout = 1');
+    return $other;
+  }
+
+  private function as_session(\wpdb $other, callable $work): mixed {
+    [$mine, $GLOBALS['wpdb']] = [$GLOBALS['wpdb'], $other];
+    try {
+      return $work();
+    } finally {
+      $GLOBALS['wpdb'] = $mine;
+    }
+  }
+
+  /** In a transaction of the other session. Boundaries count per request, so it is opened by hand. */
+  private function committed_by(\wpdb $other, callable $work): void {
+    $this->as_session($other, static function () use ($other, $work): void {
+      $other->query('START TRANSACTION');
+      try {
+        $work();
+        $other->query('COMMIT');
+      } finally {
+        $other->query('ROLLBACK'); // nothing after a commit; after a failure, the locks the clean-up would wait for
+      }
+    });
   }
 
   private function container_with_a_relay(): object {

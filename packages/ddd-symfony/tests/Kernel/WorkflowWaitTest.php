@@ -94,6 +94,36 @@ final class WorkflowWaitTest extends KernelTestBase {
     self::assertSame([], self::getContainer()->get('test.operator_view')->list(Layer::Wakeup));
   }
 
+  /** The workers are more than a lease behind, so the relay sends the same wake again. The run stops behind its wait once. */
+  public function test_a_queue_that_is_behind_runs_a_wake_once(): void {
+    (new ContinueWaitingCommand(who: 'eve'))->send();
+    ContinueWaitingHandler::$answered['eve'] = true;
+    ContinueWaitingHandler::$breaks = [new \RuntimeException('timed out after sending')];
+    $this->console('ddd:relay', ['--once' => true]);
+    $this->clock()->advance('+301 seconds');
+    $this->console('ddd:relay', ['--once' => true]);
+    self::assertSame(2, $this->countRows("SELECT count(*) FROM messenger_messages WHERE body LIKE '%:look%'"));
+
+    $this->drain();
+
+    self::assertSame(['waiting-invite:eve', 'waiting-send:eve'], $this->did());
+    self::assertSame([$this->look()['idempotency_key']], array_column(self::getContainer()->get('test.operator_view')->list(Layer::Wakeup), 'key'));
+    self::assertSame('interrupted', $this->db->fetchOne('SELECT state FROM ddd_behaviour_workflow_waits'));
+  }
+
+  /** A deploy removed a class that one parked run also waits for. */
+  public function test_a_wait_that_cannot_be_read_keeps_no_other_run_waiting(): void {
+    (new ContinueWaitingCommand(who: 'ann'))->send();
+    $this->drain();
+    $this->db->executeStatement("UPDATE ddd_behaviour_workflow_waits SET awaited = replace(awaited, 'AnswerArrived', 'Removed')");
+    (new ContinueWaitingCommand(who: 'ann'))->send();
+    $this->drain();
+
+    $this->announce(new AnswerArrived('ann'));
+
+    self::assertSame([['ann', false], ['ann', true]], $this->runs());
+  }
+
   // ── helpers ─────────────────────────────────────────────────────────────
 
   private function announce(AnswerArrived $answer, bool $answered = true): void {

@@ -9,7 +9,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use TangibleDDD\Application\BehaviourWorkflows\RunInterrupted;
 use TangibleDDD\Application\BehaviourWorkflows\WaitLimit;
 use TangibleDDD\Application\BehaviourWorkflows\WaitState;
-use TangibleDDD\Application\BehaviourWorkflows\WaitStillOpen;
+use TangibleDDD\Application\BehaviourWorkflows\WakeNotAnswered;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Application\Correlation\TraceContext;
@@ -133,7 +133,7 @@ abstract class WorkflowWaitScenarios extends ConformanceTestCase {
 
     $error = self::thrown(fn () => $this->waits()->wake($claims[0]->intent));
 
-    self::assertInstanceOf(WaitStillOpen::class, $error);
+    self::assertInstanceOf(WakeNotAnswered::class, $error);
     self::assertEquals($before, $this->waiting()->wait_store()->open_wait_of($id));
     self::assertSame(WorkItemStatus::waiting, $this->item_status($id, 2));
     self::assertSame(['ask:hello'], WaitingReport::$trace);
@@ -141,7 +141,7 @@ abstract class WorkflowWaitScenarios extends ConformanceTestCase {
     self::assertSame(['ask:hello', 'resend:yes'], WaitingReport::$trace);
   }
 
-  #[TestDox('a run that stops behind its wait is stored as interrupted, and only its own wake goes on from there')]
+  #[TestDox('a run that stops behind its wait is stored as interrupted, and goes on when its own wake is re-armed, once')]
   public function test_an_interrupted_run(): void {
     $id = $this->start('ann');
     $this->work();
@@ -157,7 +157,12 @@ abstract class WorkflowWaitScenarios extends ConformanceTestCase {
     self::assertNull($this->waiting()->wait_store()->open_wait_of($id));
     self::assertSame([0, 3], [$this->waiting()->workflows()->get_by_id($id)->get_current_idx(), $this->waiting()->workflows()->get_by_id($id)->get_current_phase()]);
 
-    $this->waits()->wake(array_values($this->for_operator)[0]);
+    [$wake] = array_values($this->for_operator);
+    self::assertInstanceOf(RunInterrupted::class, self::thrown(fn () => $this->waits()->wake($wake)));
+    self::assertSame(['ask:hello', 'resend:yes'], WaitingReport::$trace, 'a wake that comes back by itself does nothing');
+    WorkflowWaits::rearm($this->waiting()->wait_store(), $wake->key);
+    self::assertSame(WaitState::Rearmed, $this->waiting()->wait_store()->find((string) $wait?->id)?->state);
+    $this->waits()->wake($wake);
     self::assertSame(['ask:hello', 'resend:yes', 'resend:yes'], WaitingReport::$trace);
     self::assertTrue($this->waiting()->workflows()->get_by_id($id)->is_complete());
     self::assertNull($this->waiting()->wait_store()->find((string) $wait?->id));
@@ -187,6 +192,9 @@ abstract class WorkflowWaitScenarios extends ConformanceTestCase {
     self::assertTrue($store->settle($wait->id, 'wake-1'));
     self::assertFalse($store->settle($wait->id, 'wake-2'));
     self::assertSame([WaitState::Settled, 'wake-1'], [$store->find($wait->id)?->state, $store->find($wait->id)?->settled_by]);
+    self::assertTrue($store->move($wait->id, WaitState::Settled, WaitState::Interrupted));
+    self::assertFalse($store->move($wait->id, WaitState::Settled, WaitState::Interrupted), 'one caller moves it');
+    self::assertSame([WaitState::Interrupted, 'wake-1'], [$store->find($wait->id)?->state, $store->find($wait->id)?->settled_by]);
     self::assertSame([], array_values(array_intersect([$ann], $found([AnswerGiven::class], 'ann'))), 'a finished wait is not awaiting');
     $this->host->boundary()->run(static fn () => $store->open($second));
     $store->forget_finished($ann);

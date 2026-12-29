@@ -206,6 +206,9 @@ later answer with another limit or other events does not change it.
 Name every event class in `#[Awaits]` on the handler. An event that many
 subjects publish should be keyed (`IAwaitKeyed` on the event, `keyed()` here),
 so an arrival is matched by an index and not by looking at every waiting run.
+On WordPress an event is heard under its own class only: name the class that is
+published, not a parent or an interface of it.
+
 Before a bulk import announces thousands of events, ask whether any run waits
 for them: `WorkflowWaits::of_host($config)?->is_awaited($class, $key)`, or the
 injected `WorkflowWaits` service on Symfony. Ask after the change is committed,
@@ -222,21 +225,29 @@ nothing wakes it.
   independently get a run each.
 - On WordPress, tag the handler ([wiring](wiring-a-consumer.md#workflows-that-wait))
   and pass `IDDDConfig` to the parent constructor. On Symfony both are
-  automatic. A handler that cannot store its wait refuses with `IncorrectUsage`
-  before the first phase of the saga runs, so nobody is invited to a wait that
-  cannot open.
+  automatic. A handler that has nowhere to store its wait, or whose events
+  nobody listens for, refuses with `IncorrectUsage` before the first phase of
+  the saga runs. So nobody is invited to a wait that cannot open or end.
+- The wake command need not be transactional, and should not be when a phase
+  behind the wait sends mail or calls another system. If such a command fails,
+  its transaction takes the end of the wait back while the mail is out. The run
+  then waits again, and its wake is listed for the operator.
 
 ### Every other dispatch, and failures
 
 While a wait is open, a dispatch of that run that is not its wake does
-nothing: a redelivered start, a bare workflow id, a continuation.
+nothing: a redelivered start, a bare workflow id, a continuation. Once the wait
+is over, such a dispatch takes the run over, as it always did. The framework
+cannot tell whether the wake that ended the wait is still at work, so do not
+dispatch a run yourself while one may be.
 
 A wake that fails while the wait is open is retried with a growing delay and
 after ten attempts listed for the operator. Once the wait is over the run goes
 on like any other, and a wake that stops there is **not** retried, because the
 phase behind the wait may have done its work. It is listed at once. Look at the
 run, then re-arm the wake: the run goes on from where it stands, which repeats
-the phase that stopped.
+the phase that stopped. Each re-arm counts once; if the run stops again, the
+wake is listed again.
 
 | | List | Re-arm |
 | --- | --- | --- |

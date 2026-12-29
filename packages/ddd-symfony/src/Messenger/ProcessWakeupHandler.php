@@ -9,7 +9,8 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use TangibleDDD\Application\BehaviourWorkflows\RunInterrupted;
-use TangibleDDD\Application\BehaviourWorkflows\WaitStillOpen;
+use TangibleDDD\Application\BehaviourWorkflows\WakeNotAnswered;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Infra\Exceptions\LockingException;
 use TangibleDDD\Runtime\IClock;
 use TangibleDDD\Runtime\Lock\LockNotAcquired;
@@ -28,14 +29,20 @@ use TangibleDDD\Symfony\Runtime\Wakeup\IProcessWakeTarget;
  *
  * Failures never reach Messenger's retry (the intent row owns the budget):
  * - retryable (lock contention, a lost version fence, a transient DBAL
- *   error, any failure of a workflow wake whose wait is still open): retry_later() with 2 s x 2^n backoff capped at 300 s; from the
- *   10th failed attempt on the intent is exhausted for the operator AND
- *   still retried every 300 s (WakeRetryPolicy: a wake is never dropped);
+ *   error, a workflow wake that changed nothing): retry_later() with
+ *   2 s x 2^n backoff capped at 300 s; from the 10th failed attempt on the
+ *   intent is exhausted for the operator AND still retried every 300 s
+ *   (WakeRetryPolicy: a wake is never dropped);
  * - anything else: the intent is exhausted at once, kept with its error for
  *   the operator (ddd:ops:stranded), never claimed again, and an ERROR is
  *   logged.
  * Exhausting needs DbalWakeupScheduler; with another IWakeupScheduler the
  * intent is retried at the cap instead.
+ *
+ * The wake of a workflow wait does not start on a lease it has lost: what
+ * comes behind the wait may be mail or an HTTP call, with nothing to stop the
+ * second one. It takes a fresh lease first. A process has its lock and its
+ * version fence for that.
  */
 final class ProcessWakeupHandler {
 
@@ -59,6 +66,7 @@ final class ProcessWakeupHandler {
     private readonly IWakeupScheduler $scheduler,
     private readonly IClock $clock,
     ?LoggerInterface $logger = null,
+    private readonly int $leaseSeconds = 300,
   ) {
     $this->logger = $logger ?? new NullLogger();
   }
@@ -70,6 +78,12 @@ final class ProcessWakeupHandler {
   public function __invoke(ProcessWakeupMessage $message): string {
     $claim = $message->to_claim();
     $key = $claim->intent->key;
+
+    if (WorkflowWaits::is_wake($claim->intent) && $this->scheduler instanceof DbalWakeupScheduler
+      && !$this->scheduler->renew($claim, $this->clock->now()->modify("+{$this->leaseSeconds} seconds"))) {
+      $this->logger->info("[ddd wakeup] $key is done or was sent again since; this message does nothing");
+      return self::LEASE_LOST;
+    }
 
     try {
       $this->target->wake($claim->intent);
@@ -117,8 +131,8 @@ final class ProcessWakeupHandler {
 
   private static function isRetryable(\Throwable $e): bool {
     // A workflow wake says itself whether repeating it is safe, whatever caused the failure.
-    if ($e instanceof WaitStillOpen || $e instanceof RunInterrupted) {
-      return $e instanceof WaitStillOpen;
+    if ($e instanceof WakeNotAnswered || $e instanceof RunInterrupted) {
+      return $e instanceof WakeNotAnswered;
     }
     for ($t = $e; $t !== null; $t = $t->getPrevious()) {
       if ($t instanceof LockNotAcquired || $t instanceof LockingException || $t instanceof ConcurrentProcessModification

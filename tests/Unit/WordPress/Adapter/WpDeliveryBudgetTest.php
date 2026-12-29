@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TangibleDDD\Tests\Unit\WordPress\Adapter;
 
 use PHPUnit\Framework\TestCase;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Runtime\Delivery\IntegrationDelivery;
 use TangibleDDD\Tests\Fakes\FakeIntegrationEvent;
 use TangibleDDD\WordPress\Adapter\WpLedgeredDelivery;
@@ -45,6 +46,7 @@ final class WpDeliveryBudgetTest extends TestCase {
       'acme/ignition:Acme\\Fulfilment@Acme\\OrderPlaced',
       'acme/resume:Acme\\PaymentTaken',
       'acme/workflow-ignition:Acme\\Digest@Acme\\CronDue',
+      WorkflowWaits::subscriber_id('acme', 'Acme\\ProfileChanged'),
     ] as $id) {
       self::assertSame(IntegrationDelivery::DEFAULT_BUDGET, WpLedgeredDelivery::budget('acme', $id), $id);
     }

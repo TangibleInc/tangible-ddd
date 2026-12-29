@@ -38,9 +38,9 @@ use TangibleDDD\Runtime\SystemClock;
  * 4. The stranded scan (WpStrandedScan) over the framework process table.
  *
  * Steps 2 and 4 run only on a schema v10 consumer with the framework
- * ProcessRepository; step 2 also on any schema v12 consumer, whose parked
- * workflow runs have wakes of their own. Each step's failure is caught and reported; one
- * step never blocks the next.
+ * ProcessRepository. On any other schema v12 consumer step 2 runs for the
+ * wakes of parked workflow runs alone. Each step's failure is caught and
+ * reported; one step never blocks the next.
  */
 final class WpRelayTick {
 
@@ -52,6 +52,7 @@ final class WpRelayTick {
     private readonly ?WpStrandedScan $stranded,
     private readonly ?IClock $clock = null,
     private readonly bool $ledger = false,
+    private readonly bool $workflowWaitsOnly = false,
   ) {}
 
   /** @param object $container the consumer's container (get()/has()) */
@@ -89,13 +90,13 @@ final class WpRelayTick {
         $stranded = new WpStrandedScan($config, new WpdbProcessStore($processes, $config, $clock), $scheduler, $clock);
       }
     }
-    if ($wakeups === null && WpSchema::is_v12($config)) {
-      // Parked workflow runs have wakes too, also for a consumer without processes.
+    $workflowWaitsOnly = $wakeups === null && WpSchema::is_v12($config);
+    if ($workflowWaitsOnly) {
       $scheduler = HostDefaults::for(IWakeupScheduler::class, $config);
       $wakeups = $scheduler instanceof WpdbWakeupScheduler ? $scheduler : null;
     }
 
-    return new self($config, $relay, $portForm, $wakeups, $stranded, $clock, $v10);
+    return new self($config, $relay, $portForm, $wakeups, $stranded, $clock, $v10, $workflowWaitsOnly);
   }
 
   public function run(): WpRelayTickReport {
@@ -110,7 +111,7 @@ final class WpRelayTick {
     $reprojected = null;
     if ($this->wakeups !== null) {
       try {
-        $reprojected = $this->wakeups->reproject($this->now());
+        $reprojected = $this->wakeups->reproject($this->now(), workflowWaitsOnly: $this->workflowWaitsOnly);
       } catch (\Throwable $e) {
         $errors['wakeups'] = $e->getMessage();
       }

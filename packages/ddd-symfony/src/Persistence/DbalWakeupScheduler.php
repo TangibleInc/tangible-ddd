@@ -6,6 +6,7 @@ namespace TangibleDDD\Symfony\Persistence;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Runtime\Delivery\IRelayWakeup;
 use TangibleDDD\Runtime\NestedTransactionRejected;
 use TangibleDDD\Runtime\Scheduling\ClaimedWakeup;
@@ -48,7 +49,7 @@ class DbalWakeupScheduler implements IWakeupScheduler {
 
   public function __construct(
     private readonly Connection $connection,
-    string $tablePrefix = '',
+    private readonly string $tablePrefix = '',
     private readonly ?IRelayWakeup $wakeup = null,
   ) {
     $this->table = TableNames::of($tablePrefix)->table('ddd_wakeups');
@@ -141,6 +142,14 @@ class DbalWakeupScheduler implements IWakeupScheduler {
 
   // ── sf additions (operator layer `wakeup`, 5.1; not on the port) ─────────
 
+  /** Extend the lease before starting on it. False: another claim took it over, or the intent is gone. */
+  public function renew(ClaimedWakeup $w, \DateTimeImmutable $until): bool {
+    return $this->connection->executeStatement(
+      "UPDATE {$this->table} SET lease_until = ? WHERE idempotency_key = ? AND claim_token = ?",
+      [Time::to_db($until), $w->intent->key, $w->token]
+    ) > 0;
+  }
+
   /**
    * The wake budget ran out, or the wake failed for a non-retryable reason:
    * count the attempt and mark the row exhausted for the operator (layer
@@ -192,15 +201,23 @@ class DbalWakeupScheduler implements IWakeupScheduler {
 
   /**
    * Operator repair: put an exhausted (or stuck) intent back in line, due
-   * at $dueAt with a fresh budget. Returns false for an unknown key.
+   * at $dueAt with a fresh budget. Returns false for an unknown key. For the
+   * wake of a workflow wait it is also the decision that an interrupted run
+   * goes on.
    */
   public function rearm(string $idempotencyKey, \DateTimeImmutable $dueAt): bool {
-    return $this->connection->executeStatement(
-      "UPDATE {$this->table}
-          SET exhausted_at = NULL, attempts = 0, next_attempt_at = NULL, claim_token = NULL, lease_until = NULL, due_at = ?
-        WHERE idempotency_key = ?",
-      [Time::to_db($dueAt), $idempotencyKey]
-    ) > 0;
+    return $this->connection->transactional(function () use ($idempotencyKey, $dueAt): bool {
+      $known = $this->connection->executeStatement(
+        "UPDATE {$this->table}
+            SET exhausted_at = NULL, attempts = 0, next_attempt_at = NULL, claim_token = NULL, lease_until = NULL, due_at = ?
+          WHERE idempotency_key = ?",
+        [Time::to_db($dueAt), $idempotencyKey]
+      ) > 0;
+      if ($known) {
+        WorkflowWaits::rearm(new DbalWorkflowWaitStore($this->connection, $this->tablePrefix), $idempotencyKey);
+      }
+      return $known;
+    });
   }
 
   /** The stored intent with this key (its fact included), or null. Pending, leased or exhausted alike. */

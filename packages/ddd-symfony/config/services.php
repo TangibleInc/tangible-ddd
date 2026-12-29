@@ -323,7 +323,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         $logger,
       ]);
     $wakeups = $s->set($id('wakeup_handler'), ProcessWakeupHandler::class)
-      ->args([service($id('wake_target')), service($id('wakeup_scheduler')), service('tangible_ddd.clock'), $logger]);
+      ->args([service($id('wake_target')), service($id('wakeup_scheduler')), service('tangible_ddd.clock'), $logger, $process['wakeup_lease_seconds']]);
     if (count($consumers) === 1) {
       $wakeups->tag('messenger.message_handler', ['bus' => $bus, 'handles' => ProcessWakeupMessage::class]);
     }

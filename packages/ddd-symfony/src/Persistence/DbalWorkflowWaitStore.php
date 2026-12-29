@@ -10,6 +10,7 @@ use Doctrine\DBAL\ParameterType;
 use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
 use TangibleDDD\Application\BehaviourWorkflows\WaitState;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWait;
+use TangibleDDD\Runtime\Support\Log;
 
 /**
  * IWorkflowWaitStore on Postgres 16 (schema 012), on the domain connection:
@@ -56,15 +57,17 @@ final class DbalWorkflowWaitStore implements IWorkflowWaitStore {
   }
 
   public function find(string $id): ?WorkflowWait {
-    return $this->read("SELECT * FROM {$this->waits} WHERE id = ?", [$id])[0] ?? null;
+    $row = $this->connection->fetchAssociative("SELECT * FROM {$this->waits} WHERE id = ?", [$id]);
+    return $row === false ? null : self::wait_from_row($row);
   }
 
   public function open_wait_of(int $workflow_id): ?WorkflowWait {
-    return $this->read("SELECT * FROM {$this->waits} WHERE workflow_id = ? AND state = 'open'", [$workflow_id], [ParameterType::INTEGER])[0] ?? null;
+    $row = $this->connection->fetchAssociative("SELECT * FROM {$this->waits} WHERE workflow_id = ? AND state = 'open'", [$workflow_id], [ParameterType::INTEGER]);
+    return $row === false ? null : self::wait_from_row($row);
   }
 
   public function awaiting(array $event_classes, ?string $await_key): array {
-    return $this->read(
+    $rows = $this->connection->fetchAllAssociative(
       "SELECT w.* FROM {$this->waits} w
         WHERE w.state = 'open' AND EXISTS (
           SELECT 1 FROM {$this->routes} r WHERE r.wait_id = w.id AND r.event_class IN (?) AND r.await_key IN (?))
@@ -72,6 +75,15 @@ final class DbalWorkflowWaitStore implements IWorkflowWaitStore {
       [array_map(static fn (string $class) => ltrim($class, '\\'), $event_classes), $await_key === null ? [''] : ['', $await_key]],
       [ArrayParameterType::STRING, ArrayParameterType::STRING]
     );
+    $waits = [];
+    foreach ($rows as $row) {
+      try {
+        $waits[] = self::wait_from_row($row);
+      } catch (\Throwable $e) {
+        Log::write(null, "[ddd-workflow] the wait of workflow #{$row['workflow_id']} cannot be read, so no event wakes it: {$e->getMessage()}", 'error');
+      }
+    }
+    return $waits;
   }
 
   public function settle(string $id, string $wake_key): bool {
@@ -81,8 +93,11 @@ final class DbalWorkflowWaitStore implements IWorkflowWaitStore {
     ) === 1;
   }
 
-  public function interrupt(string $id): void {
-    $this->connection->executeStatement("UPDATE {$this->waits} SET state = 'interrupted' WHERE id = ? AND state = 'settled'", [$id]);
+  public function move(string $id, WaitState $from, WaitState $to): bool {
+    return $this->connection->executeStatement(
+      "UPDATE {$this->waits} SET state = ? WHERE id = ? AND state = ?",
+      [$to->value, $id, $from->value]
+    ) === 1;
   }
 
   public function delete(string $id): void {
@@ -93,13 +108,9 @@ final class DbalWorkflowWaitStore implements IWorkflowWaitStore {
     $this->connection->executeStatement("DELETE FROM {$this->waits} WHERE workflow_id = ? AND state <> 'open'", [$workflow_id], [ParameterType::INTEGER]);
   }
 
-  /**
-   * @param list<mixed> $params
-   * @param list<mixed> $types
-   * @return list<WorkflowWait>
-   */
-  private function read(string $sql, array $params, array $types = []): array {
-    return array_map(static fn (array $row) => new WorkflowWait(
+  /** @param array<string, mixed> $row */
+  private static function wait_from_row(array $row): WorkflowWait {
+    return new WorkflowWait(
       (string) $row['id'],
       (int) $row['workflow_id'],
       (string) $row['handler'],
@@ -112,6 +123,6 @@ final class DbalWorkflowWaitStore implements IWorkflowWaitStore {
       $row['correlation_id'] === null ? null : (string) $row['correlation_id'],
       WaitState::from((string) $row['state']),
       $row['settled_by'] === null ? null : (string) $row['settled_by'],
-    ), $this->connection->fetchAllAssociative($sql, $params, $types));
+    );
   }
 }

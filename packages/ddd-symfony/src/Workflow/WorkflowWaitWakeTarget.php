@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TangibleDDD\Symfony\Workflow;
 
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
+use TangibleDDD\Runtime\Scheduling\IWakeupScheduler;
 use TangibleDDD\Runtime\Scheduling\WakeupIntent;
 use TangibleDDD\Symfony\Persistence\DbalWakeupScheduler;
 use TangibleDDD\Symfony\Runtime\Wakeup\IProcessWakeTarget;
@@ -15,13 +16,14 @@ use TangibleDDD\Symfony\Runtime\Wakeup\IProcessWakeTarget;
  *
  * The Messenger projection of an intent does not carry its event, so the
  * stored intent is read back first. A wake whose row is gone was completed
- * by a newer message; waking it anyway would only find its wait over.
+ * by a newer message; waking it anyway would only find its wait over. With
+ * another scheduler the phase is asked without the event.
  */
 final class WorkflowWaitWakeTarget implements IProcessWakeTarget {
 
   public function __construct(
     private readonly WorkflowWaits $waits,
-    private readonly DbalWakeupScheduler $scheduler,
+    private readonly IWakeupScheduler $scheduler,
     private readonly IProcessWakeTarget $next,
   ) {}
 
@@ -30,6 +32,7 @@ final class WorkflowWaitWakeTarget implements IProcessWakeTarget {
       $this->next->wake($intent);
       return;
     }
-    $this->waits->wake($this->scheduler->find($intent->key) ?? $intent);
+    $stored = $this->scheduler instanceof DbalWakeupScheduler ? $this->scheduler->find($intent->key) : null;
+    $this->waits->wake($stored ?? $intent);
   }
 }

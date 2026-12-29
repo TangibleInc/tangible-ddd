@@ -68,8 +68,9 @@ use TangibleDDD\Runtime\SystemClock;
  * the side effect. A consumer opts its listeners into retries with the
  * option `{prefix}_ddd_delivery_attempts`, a listener with #[Retries(n)],
  * and the filter `tangible_ddd_delivery_attempts` has the last word.
- * Process ignition, process resume and workflow ignition subscribers keep
- * the core budget (BUDGET, 5): they are idempotent by design.
+ * Process ignition, process resume, workflow ignition and workflow wait
+ * subscribers keep the core budget (BUDGET, 5): they are idempotent by
+ * design, and an event they lose would leave a run waiting.
  */
 final class WpLedgeredDelivery {
 
@@ -85,8 +86,8 @@ final class WpLedgeredDelivery {
   /** apply_filters(ATTEMPTS_FILTER, int $attempts, string $subscriber_id, string $prefix): int */
   public const ATTEMPTS_FILTER = 'tangible_ddd_delivery_attempts';
 
-  /** Subscriber ids of the process kernel: `[{prefix}/](ignition|resume|workflow-ignition):…`. */
-  private const KERNEL_ID = '~^(?:[a-z0-9_]+/)?(?:ignition|resume|workflow-ignition):~';
+  /** Subscriber ids of the framework itself: `[{prefix}/](ignition|resume|workflow-ignition):…`, `{prefix}/workflow-wait@…`. */
+  private const KERNEL_ID = '~^(?:[a-z0-9_]+/)?(?:(?:ignition|resume|workflow-ignition):|workflow-wait@)~';
 
   /** @var array<string, array<string, array{id: string, priority: int, seq: int, event: string, invoke: \Closure, onExhausted: ?\Closure, attempts: ?int}>> hook => id => entry */
   private static array $bound = [];

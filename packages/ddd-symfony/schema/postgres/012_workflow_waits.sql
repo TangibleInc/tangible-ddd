@@ -1,9 +1,11 @@
 -- tangible/ddd-symfony: what parked workflow runs wait for (Saga::wait()).
 -- ddd_behaviour_workflow_waits: one row per wait. state is open (the run is
---   parked), settled (a wake ended the wait and is running the run on) or
---   interrupted (that wake did not get through; the operator decides). The
---   partial unique index allows one open wait per run. settled_by is the
---   idempotency key of the wake that ended it. awaited is JSON text.
+--   parked), settled (a wake ended the wait and is running the run on),
+--   interrupted (that wake did not get through; the operator decides) or
+--   rearmed (the operator decided that the run goes on; the next try of the
+--   wake uses that up). The partial unique index allows one open wait per run.
+--   settled_by is the idempotency key of the wake that ended it. awaited is
+--   JSON text.
 -- ddd_behaviour_workflow_wait_routes: the awaited event classes and keys, ''
 --   for an unkeyed one. An arriving event finds its waits here.
 -- The wakes themselves are `continue` rows of ddd_wakeups without a process id,
@@ -22,7 +24,7 @@ CREATE TABLE IF NOT EXISTS {{prefix}}ddd_behaviour_workflow_waits (
     due_at         TIMESTAMPTZ  NULL,
     opened_at      TIMESTAMPTZ  NOT NULL,
     correlation_id VARCHAR(64)  NULL,
-    CONSTRAINT {{prefix}}ddd_behaviour_workflow_waits_state_check CHECK (state IN ('open', 'settled', 'interrupted'))
+    CONSTRAINT {{prefix}}ddd_behaviour_workflow_waits_state_check CHECK (state IN ('open', 'settled', 'interrupted', 'rearmed'))
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS {{prefix}}ddd_behaviour_workflow_waits_open_idx

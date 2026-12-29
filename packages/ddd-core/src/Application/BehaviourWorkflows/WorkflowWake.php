@@ -14,6 +14,8 @@ final class WorkflowWake {
 
   private bool $answered = false;
 
+  private bool $went_on = false;
+
   /**
    * @param string $key the wakeup intent this is; a retry of the same wake has the same key
    * @param bool $at_limit the wait's time is up
@@ -37,8 +39,24 @@ final class WorkflowWake {
     $this->answered = true;
   }
 
+  /**
+   * This try of the wake is the one that runs the run on, so whatever goes
+   * wrong from here may not simply be repeated. Another worker with the same
+   * wake has an object of its own.
+   *
+   * @internal called by the workflow runner
+   */
+  public function mark_went_on(): void {
+    $this->answered = $this->went_on = true;
+  }
+
   /** @internal */
   public function is_answered(): bool {
     return $this->answered;
+  }
+
+  /** @internal */
+  public function went_on(): bool {
+    return $this->went_on;
   }
 }

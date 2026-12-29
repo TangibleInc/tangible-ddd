@@ -11,12 +11,14 @@ use Psr\Log\LoggerInterface;
 use TangibleDDD\Application\BehaviourWorkflows\Behaviour;
 use TangibleDDD\Application\BehaviourWorkflows\Honours;
 use TangibleDDD\Application\BehaviourWorkflows\ICarriesWorkflowWake;
+use TangibleDDD\Application\BehaviourWorkflows\IWorkflowWaitStore;
 use TangibleDDD\Application\BehaviourWorkflows\Result;
 use TangibleDDD\Application\BehaviourWorkflows\RunInterrupted;
 use TangibleDDD\Application\BehaviourWorkflows\Saga;
 use TangibleDDD\Application\BehaviourWorkflows\WaitLimit;
 use TangibleDDD\Application\BehaviourWorkflows\WaitState;
-use TangibleDDD\Application\BehaviourWorkflows\WaitStillOpen;
+use TangibleDDD\Application\BehaviourWorkflows\WakeNotAnswered;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWait;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWake;
 use TangibleDDD\Application\Commands\ICommand;
 use TangibleDDD\Application\Correlation\Correlation;
@@ -42,6 +44,8 @@ use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItem;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItemList;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItemStatus;
 use TangibleDDD\IncorrectUsage;
+use TangibleDDD\Runtime\Delivery\ISubscriptionRegistry;
+use TangibleDDD\Runtime\Delivery\Subscriber;
 use TangibleDDD\Runtime\Delivery\SubscriptionRegistry;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\Scheduling\IWakeupScheduler;
@@ -132,6 +136,15 @@ final class SagaWaitTest extends TestCase {
   private function assert_over(int $id): void {
     self::assertTrue($this->bench->run($id)->is_complete());
     self::assertSame([], $this->bench->waits->all(), 'no wait is left behind');
+  }
+
+  private static function thrown(\Closure $what): ?\Throwable {
+    try {
+      $what();
+      return null;
+    } catch (\Throwable $e) {
+      return $e;
+    }
   }
 
   // ── Parking ──────────────────────────────────────────────────────────────
@@ -432,7 +445,7 @@ final class SagaWaitTest extends TestCase {
 
     [$error] = $this->bench->work();
 
-    self::assertInstanceOf(WaitStillOpen::class, $error);
+    self::assertInstanceOf(WakeNotAnswered::class, $error);
     self::assertStringContainsString($mention, $error->getMessage());
     self::assertEquals($before, [$this->bench->runs->rows, $this->bench->items->rows, $this->bench->waits->snapshot()]);
     $this->assert_did(['ask']);
@@ -546,7 +559,113 @@ final class SagaWaitTest extends TestCase {
     $this->assert_did(['ask', 'send(right)'], 'nothing repeats it');
     self::assertTrue($this->bench->run($id)->is_active());
 
-    $this->bench->service()->wake(array_values($this->bench->for_operator)[0]);
+    $this->bench->rearm();
+    self::assertSame([], $this->bench->work());
+    $this->assert_did(['ask', 'send(right)', 'send(right)', 'tell']);
+    $this->assert_over($id);
+  }
+
+  /** A queue can deliver the wake again without any operator: a second message, or a host that could not take it off its schedule. */
+  public function test_an_interrupted_run_goes_on_once_for_every_time_it_is_re_armed(): void {
+    $id = $this->release();
+    $fail = static fn () => throw new \RuntimeException('timed out after sending');
+    $this->bench->hooks['sending'] = $fail;
+    $this->bench->work();
+    [$wake] = array_values($this->bench->for_operator);
+
+    self::assertInstanceOf(RunInterrupted::class, self::thrown(fn () => $this->bench->service()->wake($wake)));
+    $this->assert_did(['ask', 'send(right)'], 'nobody re-armed it');
+
+    $this->bench->hooks['sending'] = $fail;
+    $this->bench->rearm();
+    self::assertInstanceOf(RunInterrupted::class, $this->bench->work()[0]);
+    self::assertInstanceOf(RunInterrupted::class, self::thrown(fn () => $this->bench->service()->wake($wake)));
+    $this->assert_did(['ask', 'send(right)', 'send(right)'], 'the decision was used up');
+
+    $this->bench->rearm();
+    $this->bench->work();
+    $this->assert_did(['ask', 'send(right)', 'send(right)', 'send(right)', 'tell']);
+    $this->assert_over($id);
+  }
+
+  /** It stopped before the next phase had a work item. That is still the operator's to judge: making the items is the consumer's code too. */
+  public function test_a_run_interrupted_before_its_next_phase_began_stays_put_too(): void {
+    $id = $this->release();
+    $this->bench->hooks['generating'] = static fn () => throw new \RuntimeException('list service away');
+    $this->bench->work();
+    [$wake] = array_values($this->bench->for_operator);
+
+    self::assertInstanceOf(RunInterrupted::class, self::thrown(fn () => $this->bench->service()->wake($wake)));
+    $this->assert_did(['ask']);
+
+    $this->bench->rearm();
+    $this->bench->work();
+    $this->assert_over($id);
+  }
+
+  /** Both copies have read that the wake was re-armed. The first to say so runs the run on. */
+  public function test_a_decision_that_two_copies_have_read_counts_once(): void {
+    $id = $this->release();
+    $this->bench->hooks['sending'] = static fn () => throw new \RuntimeException('timed out after sending');
+    $this->bench->work();
+    [$wake] = array_values($this->bench->for_operator);
+    $this->bench->rearm();
+    $slow = new class($this->bench->waits) implements IWorkflowWaitStore {
+      public function __construct(private IWorkflowWaitStore $store) {}
+      public function open(WorkflowWait $wait): void { $this->store->open($wait); }
+      public function find(string $id): ?WorkflowWait { return $this->store->find($id); }
+      public function open_wait_of(int $workflow_id): ?WorkflowWait { return $this->store->open_wait_of($workflow_id); }
+      public function awaiting(array $event_classes, ?string $await_key): array { return $this->store->awaiting($event_classes, $await_key); }
+      public function settle(string $id, string $wake_key): bool { return $this->store->settle($id, $wake_key); }
+      public function move(string $id, WaitState $from, WaitState $to): bool {
+        \Fiber::suspend();
+        return $this->store->move($id, $from, $to);
+      }
+      public function delete(string $id): void { $this->store->delete($id); }
+      public function forget_finished(int $workflow_id): void { $this->store->forget_finished($workflow_id); }
+    };
+    HostDefaults::provide(IWorkflowWaitStore::class, $slow);
+    $first = new \Fiber(fn () => $this->bench->service()->wake($wake));
+    $first->start();
+    HostDefaults::provide(IWorkflowWaitStore::class, $this->bench->waits);
+    $second = $this->worker('e1', 'sending');
+
+    $first->resume();
+    self::assertTrue($first->isTerminated());
+    $this->assert_did(['ask', 'send(right)', 'send(right)']);
+    $second->resume();
+
+    $this->assert_did(['ask', 'send(right)', 'send(right)', 'tell']);
+    $this->assert_over($id);
+  }
+
+  /** The operator's decision is not used up by a try that never got to the run. */
+  public function test_a_re_armed_wake_that_does_not_reach_the_run_is_tried_again(): void {
+    $id = $this->release();
+    $this->bench->hooks['sending'] = static fn () => throw new \RuntimeException('timed out after sending');
+    $this->bench->work();
+    $this->bench->rearm();
+    $this->bench->hooks['dispatching'] = static fn () => throw new \RuntimeException('no connection');
+
+    self::assertInstanceOf(WakeNotAnswered::class, $this->bench->work()[0]);
+
+    $this->bench->later(2);
+    self::assertSame([], $this->bench->work());
+    $this->assert_did(['ask', 'send(right)', 'send(right)', 'tell']);
+    $this->assert_over($id);
+  }
+
+  public function test_of_two_copies_of_a_re_armed_wake_one_goes_on(): void {
+    $id = $this->release();
+    $this->bench->hooks['sending'] = static fn () => throw new \RuntimeException('timed out after sending');
+    $this->bench->work();
+    $this->bench->rearm();
+    $first = $this->worker('e1', 'dispatching');
+    $second = $this->worker('e1', 'sending');
+
+    self::assertInstanceOf(RunInterrupted::class, self::thrown(static fn () => $first->resume()), 'it cannot know that the other one lives');
+    $second->resume();
+
     $this->assert_did(['ask', 'send(right)', 'send(right)', 'tell']);
     $this->assert_over($id);
   }
@@ -583,9 +702,27 @@ final class SagaWaitTest extends TestCase {
     self::assertInstanceOf(RunInterrupted::class, $errors[0]);
     self::assertStringContainsString('Re-arm', $errors[0]->getMessage());
     $this->assert_did(['ask']);
-    $this->bench->service()->wake($wake);
+    $this->bench->rearm();
+    $this->bench->work();
     $this->assert_did(['ask', 'send(right)', 'tell'], 'the operator re-armed it');
     $this->assert_over($id);
+  }
+
+  /** A pass stores the run only when it ends, so a dead one still stands at the step behind the wait, however far it got. */
+  public function test_a_process_that_died_further_on_is_noticed_too(): void {
+    $this->bench->handler = NobodyToSendTo::class;
+    $id = $this->release();
+    [$wake] = array_values(array_filter($this->bench->wakeups->pending(), static fn ($i) => str_contains($i->key, 'event:')));
+    $this->bench->hooks['told'] = static fn () => throw new \RuntimeException('killed');
+    self::assertInstanceOf(RunInterrupted::class, self::thrown(fn () => $this->bench->service()->wake($wake)));
+    $wait = $this->bench->waits->all()[0];
+    $this->bench->waits->restore([$wait->id => [$wait->in_state(WaitState::Settled), $wait->encode_on()]]);
+
+    [$error] = $this->bench->work();
+
+    self::assertInstanceOf(RunInterrupted::class, $error);
+    $this->assert_did(['ask', 'tell'], 'told once');
+    self::assertTrue($this->bench->run($id)->is_active());
   }
 
   /** A worker of its own that runs the wake of event $event_id and stops when the bench reaches $at. */
@@ -630,6 +767,87 @@ final class SagaWaitTest extends TestCase {
     $this->assert_over($id);
   }
 
+  /** The queue handed one wake to two workers. The one that loses must leave the wait to the one that runs the run on. */
+  public function test_the_same_wake_twice_at_once_loses_nothing(): void {
+    $id = $this->release();
+    $first = $this->worker('e1', 'asking');
+    $second = $this->worker('e1', 'sending');
+
+    $first->resume();
+    self::assertTrue($first->isTerminated());
+    self::assertCount(1, $this->bench->waits->all(), 'the other one is still behind this wait');
+    $error = self::thrown(static fn () => $second->throw(new \RuntimeException('timed out after sending')));
+
+    self::assertInstanceOf(RunInterrupted::class, $error, 'so its failure still reaches the operator');
+    self::assertTrue($this->bench->run($id)->is_active());
+    self::assertSame(WaitState::Interrupted, $this->bench->waits->all()[0]->state);
+  }
+
+  /** Both asked while the wait was open. By the time the first one's question fails, the run is the other's. */
+  #[TestWith([true])]
+  #[TestWith([false])]
+  public function test_a_broken_rule_in_the_wake_that_loses_changes_nothing(bool $winner_is_done): void {
+    $id = $this->release();
+    $this->bench->arrives(new FieldChanged(5), 'e2');
+    $loser = $this->worker('e1', 'asking');
+    $winner = $this->worker('e2', 'sending');
+    if ($winner_is_done) {
+      $winner->resume();
+    }
+
+    $loser->throw(new InvariantException('the report was already corrected'));
+
+    self::assertFalse($this->bench->run($id)->is_failed());
+    if (!$winner_is_done) {
+      $winner->resume();
+    }
+    $this->assert_did(['ask', 'send(right)', 'tell']);
+    $this->assert_over($id);
+  }
+
+  /**
+   * The consumer's command is one transaction, so what fails behind the wait
+   * undoes the end of the wait too. The run waits again, but what the phase
+   * did outside the database is done: no try by itself.
+   */
+  public function test_a_failure_that_rolls_the_whole_wake_back_is_not_repeated_either(): void {
+    $this->bench->handler = TransactionalReporting::class;
+    $id = $this->release();
+    $this->bench->hooks['sending'] = static fn () => throw new \RuntimeException('timed out after sending');
+
+    [$error] = $this->bench->work();
+
+    self::assertInstanceOf(RunInterrupted::class, $error);
+    $this->bench->later(3600);
+    $this->bench->work();
+    $this->assert_did(['ask', 'send(right)']);
+    $this->assert_waits($id, 0, 2);
+
+    $this->bench->rearm();
+    self::assertSame([], $this->bench->work());
+    $this->assert_did(['ask', 'send(right)', 'send(right)', 'tell']);
+    $this->assert_over($id);
+  }
+
+  /** The process died after the run had parked at its second wait and before the first was cleared away. */
+  public function test_a_run_that_waits_again_is_not_run_on_by_the_wake_of_its_first_wait(): void {
+    $this->bench->handler = TwiceWaitingReporting::class;
+    $id = $this->release();
+    $first = $this->bench->waits->open_wait_of($id);
+    [$wake] = array_values(array_filter($this->bench->wakeups->pending(), static fn ($i) => str_ends_with($i->key, ':event:e1')));
+    $this->bench->service()->wake($wake);
+    $second = $this->bench->waits->open_wait_of($id);
+    $this->bench->waits->restore([
+      $second->id => [$second, $second->encode_on()],
+      $first->id => [$first->in_state(WaitState::Settled, $wake->key), $first->encode_on()],
+    ]);
+
+    $this->bench->service()->wake($wake);
+
+    self::assertEquals([$second], $this->bench->waits->all());
+    $this->assert_did(['ask', 'send(right)']);
+  }
+
   /** The process died after the run had ended and before its wait was cleared away. */
   public function test_a_run_that_ended_behind_its_wait_is_not_run_again(): void {
     $id = $this->release();
@@ -667,6 +885,11 @@ final class SagaWaitTest extends TestCase {
     yield 'a scheduler that forgets events' => [static function (WaitBench $b): void {
       HostDefaults::provide(IWakeupScheduler::class, new InMemoryWakeupScheduler($b->boundary));
     }, 'does not store events'];
+    yield 'a handler nobody subscribed' => [static function (WaitBench $b): void {
+      $registry = new SubscriptionRegistry();
+      $registry->add(new Subscriber('someone-else', 10, FieldChanged::class, static fn () => null));
+      HostDefaults::provide(ISubscriptionRegistry::class, $registry);
+    }, 'ddd.waiting_workflow'];
   }
 
   /** Before the invitation goes out, not after it. Behaviours that do not wait are not affected. */
@@ -704,6 +927,20 @@ final class SagaWaitTest extends TestCase {
     self::assertTrue($this->bench->run(1)->is_active());
   }
 
+  /** Its other event is heard, but this phase does not wait for that one. */
+  public function test_a_wait_for_an_event_that_is_not_heard_is_refused(): void {
+    $registry = new SubscriptionRegistry();
+    $registry->add(new Subscriber('acme/workflow-wait@' . ReportSent::class, Subscriber::RESUME, ReportSent::class, static fn () => null));
+    HostDefaults::provide(ISubscriptionRegistry::class, $registry);
+    $this->bench->handler = TwiceWaitingReporting::class;
+
+    $error = self::thrown(fn () => $this->bench->start(new CorrectionConfig()));
+
+    self::assertInstanceOf(IncorrectUsage::class, $error);
+    self::assertStringContainsString(FieldChanged::class, $error->getMessage());
+    self::assertSame([], $this->bench->waits->all());
+  }
+
   /** @return iterable<string, array{class-string<WaitingReporting>, string}> */
   public static function deploys_that_strand_a_wait(): iterable {
     yield 'the phase no longer waits' => [ReworkedReporting::class, 'no longer a phase that waits'];
@@ -721,7 +958,7 @@ final class SagaWaitTest extends TestCase {
     $this->bench->waits->restore($stored);
 
     [$error] = $this->bench->work();
-    self::assertInstanceOf(WaitStillOpen::class, $error);
+    self::assertInstanceOf(WakeNotAnswered::class, $error);
     self::assertStringContainsString($mention, $error->getMessage());
 
     $this->bench->waits->restore([$wait->id => [$wait, $wait->encode_on()]]);
@@ -739,7 +976,7 @@ final class SagaWaitTest extends TestCase {
 
     [$error] = $this->bench->work();
 
-    self::assertInstanceOf(WaitStillOpen::class, $error);
+    self::assertInstanceOf(WakeNotAnswered::class, $error);
     self::assertStringContainsString('App\Removed', $error->getMessage());
   }
 
@@ -747,6 +984,7 @@ final class SagaWaitTest extends TestCase {
 
   public function test_handlers_share_one_subscriber_per_event(): void {
     $registry = new SubscriptionRegistry();
+    HostDefaults::provide(ISubscriptionRegistry::class, $registry);
     $this->bench->service()->register($registry, WaitingReporting::class, ReworkedReporting::class);
 
     $subscribers = $registry->for(FieldChanged::class);
@@ -771,6 +1009,51 @@ final class UnsureReporting extends WaitingReporting {
       static fn () => array_shift(self::$answers) ?? Result::await(new AwaitEvent(FieldChanged::class, ['learner_id' => 5]), WaitLimit::leave_after(3600)),
       $this->journal
     );
+  }
+}
+
+/** Its command is one transaction. */
+#[Honours(ReportingVocabulary::class)]
+final class TransactionalReporting extends WaitingReporting {
+  public function handle(ICommand $command): mixed {
+    return $this->bench->boundary->run(fn () => parent::handle($command));
+  }
+}
+
+/** ask, wait, send, wait for the next correction. */
+#[Honours(ReportingVocabulary::class)]
+final class TwiceWaitingReporting extends WaitingReporting {
+  #[Behaviour]
+  protected function correct(CorrectionConfig $config, WorkItem $item): Saga {
+    $done = function (string $what): \Closure {
+      return function () use ($what): Result {
+        $this->journal->add($what);
+        return Result::completed();
+      };
+    };
+    $still = static fn () => Result::await(new AwaitEvent(FieldChanged::class, ['learner_id' => 5]), WaitLimit::none());
+    return Saga::sequence(
+      $done('ask'),
+      Saga::wait(fn () => $this->bench->email === 'right' ? Result::completed() : $still()),
+      $done('send(right)'),
+      Saga::wait($still),
+    );
+  }
+}
+
+/** Nobody to send to, so the step behind the wait has no work items at all. */
+#[Honours(ReportingVocabulary::class)]
+final class NobodyToSendTo extends WaitingReporting {
+  protected function generate_work_items(BehaviourWorkflow $workflow, BaseBehaviourConfig $config): WorkItemList {
+    return $workflow->get_current_phase() === 3 ? new WorkItemList([]) : parent::generate_work_items($workflow, $config);
+  }
+
+  protected function execute_with_ledger(BehaviourWorkflow $workflow, BaseBehaviourConfig $config, ?BehaviourExecutionResult $previous, WorkItemList $items): BehaviourExecutionResult {
+    $result = parent::execute_with_ledger($workflow, $config, $previous, $items);
+    if ($workflow->get_current_phase() === 4) {
+      $this->bench->run_hook('told');
+    }
+    return $result;
   }
 }
 

@@ -31,7 +31,9 @@ interface IWorkflowWaitStore {
 
   /**
    * Open waits with a route for one of these classes, under this key or under
-   * none. Candidates only: the caller still asks accepts().
+   * none. Candidates only: the caller still asks accepts(). A wait that cannot
+   * be read is logged and left out, or it would keep the event from every
+   * other run.
    *
    * @param list<class-string> $event_classes the event's class and its integration-event ancestors
    * @param ?string $await_key the key the event reports; null matches unkeyed routes only
@@ -45,8 +47,11 @@ interface IWorkflowWaitStore {
    */
   public function settle(string $id, string $wake_key): bool;
 
-  /** Settled to Interrupted; anything else is left as it is. */
-  public function interrupt(string $id): void;
+  /**
+   * From one finished state to another, never to or from Open. A gate like
+   * settle(): of several callers, true for exactly one.
+   */
+  public function move(string $id, WaitState $from, WaitState $to): bool;
 
   /** Remove the wait and its routes, whatever its state. */
   public function delete(string $id): void;

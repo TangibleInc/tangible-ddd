@@ -49,7 +49,8 @@ use TangibleDDD\Runtime\SystemClock;
  */
 final class WorkflowWaits {
 
-  private const PREFIX = 'wait:';
+  /** Every wake's key starts with it, and no other intent's does. */
+  public const KEY_PREFIX = 'wait:';
 
   public function __construct(
     private readonly string $consumer,
@@ -58,6 +59,8 @@ final class WorkflowWaits {
     private readonly ITransactionBoundary $boundary,
     private readonly ?IClock $clock = null,
     private readonly ?LoggerInterface $logger = null,
+    /** Where register() subscribed, on a host that has to be asked whether it did. */
+    private readonly ?ISubscriptionRegistry $subscriptions = null,
   ) {}
 
   /** The host's waits for this consumer, or null when it has nowhere to keep them. */
@@ -68,7 +71,7 @@ final class WorkflowWaits {
     if( $store === null || $scheduler === null || $boundary === null ) {
       return null;
     }
-    return new self($config->prefix(), $store, $scheduler, $boundary);
+    return new self($config->prefix(), $store, $scheduler, $boundary, subscriptions: HostDefaults::get(ISubscriptionRegistry::class));
   }
 
   /** @return list<class-string<IIntegrationEvent>> what #[Awaits] on the handler, or on a class it extends, names */
@@ -137,7 +140,13 @@ final class WorkflowWaits {
     return count($waits);
   }
 
-  /** Does any run wait for this event under this key? One lookup, for a publisher that would otherwise announce a whole import. */
+  /**
+   * Does any run wait for this event under this key? One lookup, for a
+   * publisher that would otherwise announce a whole import.
+   *
+   * Ask after the change is committed. A wait that opens later finds the
+   * change with its look; asked before, a wait can open and look in between.
+   */
   public function is_awaited(string $event_class, ?string $await_key): bool {
     return $this->store->awaiting([$event_class], $await_key) !== [];
   }
@@ -145,13 +154,13 @@ final class WorkflowWaits {
   // ── Wakes ────────────────────────────────────────────────────────────────
 
   public static function is_wake(WakeupIntent $intent): bool {
-    return $intent->process_id === null && str_starts_with($intent->key, self::PREFIX);
+    return $intent->process_id === null && str_starts_with($intent->key, self::KEY_PREFIX);
   }
 
   /**
    * Run one due wake.
    *
-   * @throws WaitStillOpen when it failed and may always be tried again
+   * @throws WakeNotAnswered when it failed and may always be tried again
    * @throws RunInterrupted when it failed behind the wait and may not
    */
   public function wake(WakeupIntent $intent): void {
@@ -174,11 +183,23 @@ final class WorkflowWaits {
         throw new \RuntimeException("{$wait->handler}'s command returned without reaching workflow #{$wait->workflow_id}: get_workflows() has to return the run the wake names");
       }
     } catch( \Throwable $e ) {
-      $this->failed($id, $intent->key, $e);
+      $this->failed($wake, $e);
       return;
     }
-    if( $this->store->find($id)?->settled_by === $intent->key ) {
+    // Only the try that ran the run on: another worker with the same wake may still be behind the wait.
+    if( $wake->went_on() && $this->store->find($id)?->settled_by === $intent->key ) {
       $this->store->delete($id); // the run went on; nothing is left to pick up
+    }
+  }
+
+  /**
+   * An operator re-armed this wake: its run may go on once more. Called by
+   * whatever re-arms an intent, in the same transaction. Any other key, and a
+   * wait that was not interrupted, is left as it is.
+   */
+  public static function rearm(IWorkflowWaitStore $store, string $wake_key): void {
+    if( preg_match('/^wait:([0-9a-f]{32}):/', $wake_key, $key) ) {
+      $store->move($key[1], WaitState::Interrupted, WaitState::Rearmed);
     }
   }
 
@@ -204,18 +225,25 @@ final class WorkflowWaits {
     );
   }
 
-  /** While the wait is open nothing has happened yet. Behind it, something may have. */
-  private function failed(string $id, string $wake_key, \Throwable $e): void {
-    $wait = $this->store->find($id);
-    if( $wait === null || !self::is_for($wait, $wake_key) ) {
+  /**
+   * A try that did not run the run on has changed nothing, so it may be
+   * repeated. One that did may have done anything.
+   *
+   * The wait can be open again behind such a try: a command that is one
+   * transaction takes the end of the wait back when it fails. The run then
+   * waits as before, but what the phases did outside the database stays done.
+   */
+  private function failed(WorkflowWake $wake, \Throwable $e): void {
+    $wait = $this->store->find($wake->wait_id);
+    if( $wait === null || !self::is_for($wait, $wake->key) ) {
       // The wait is over without this wake: its run is another dispatch's now.
-      Log::write($this->logger, "[ddd-workflow] $wake_key failed after its wait was over: {$e->getMessage()}", 'warning');
+      Log::write($this->logger, "[ddd-workflow] {$wake->key} failed after its wait was over: {$e->getMessage()}", 'warning');
       return;
     }
-    if( $wait->state === WaitState::Open ) {
-      throw new WaitStillOpen("Workflow #{$wait->workflow_id} is still waiting: {$e->getMessage()}", 0, $e);
+    if( !$wake->went_on() && !$e instanceof RunInterrupted ) {
+      throw new WakeNotAnswered("The wake of workflow #{$wait->workflow_id} failed: {$e->getMessage()}", 0, $e);
     }
-    $this->store->interrupt($id);
+    $this->store->move($wait->id, WaitState::Settled, WaitState::Interrupted);
     throw $e instanceof RunInterrupted ? $e : new RunInterrupted(
       "Workflow #{$wait->workflow_id} went on after its wait and stopped: {$e->getMessage()}", 0, $e
     );
@@ -223,11 +251,26 @@ final class WorkflowWaits {
 
   // ── The runner's side ────────────────────────────────────────────────────
 
-  /** @throws IncorrectUsage when the host cannot carry the events a handler waits for */
-  public function assert_carries_events(): void {
+  /**
+   * @param list<class-string<IIntegrationEvent>> $events what the handler, or one of its waits, waits for
+   * @throws IncorrectUsage when none of them could ever wake a run on this host
+   */
+  public function assert_hears(array $events): void {
     if( !$this->scheduler instanceof ICarriesFacts ) {
       throw new IncorrectUsage(sprintf('A workflow cannot wait for an event here: %s does not store events with a wakeup', $this->scheduler::class));
     }
+    if( $this->subscriptions === null ) {
+      return; // subscribed at compile time
+    }
+    foreach( $events as $event ) {
+      if( in_array(self::subscriber_id($this->consumer, $event), array_column($this->subscriptions->for($event), 'id'), true) ) {
+        return;
+      }
+    }
+    throw new IncorrectUsage(sprintf(
+      'Nothing listens for %s on behalf of waiting workflows, so it would never wake a run. Tag the handler %s; an event also needs its own class name (not an interface) and its plugin to be active',
+      implode(' or ', $events), WaitingWorkflowCatalog::TAG
+    ));
   }
 
   public function find(string $id): ?WorkflowWait {
@@ -287,9 +330,25 @@ final class WorkflowWaits {
     });
   }
 
-  /** Drop a wait whose run has ended or stands elsewhere. */
+  /**
+   * The operator's decision is used: this try runs the run on.
+   *
+   * @return bool false when another try of the same wake was first
+   */
+  public function take_up(WorkflowWait $wait): bool {
+    return $this->store->move($wait->id, WaitState::Rearmed, WaitState::Settled);
+  }
+
+  /**
+   * Drop a wait whose run has ended or stands elsewhere, or ends now ($save).
+   * It passes the same gate as settle(): a wait that another wake ended in the
+   * meantime, and the run behind it, are not this wake's to touch.
+   */
   public function discard(WorkflowWait $wait, WorkflowWake $wake, ?callable $save = null): void {
     $this->atomically(function() use ($wait, $wake, $save): void {
+      if( !$this->store->settle($wait->id, $wake->key) ) {
+        return;
+      }
       $this->store->delete($wait->id);
       if( $save !== null ) {
         $save();
@@ -300,13 +359,13 @@ final class WorkflowWaits {
 
   private function cancel_limit(WorkflowWait $wait, WorkflowWake $wake): void {
     if( $wait->due_at !== null && !$wake->at_limit ) {
-      $this->scheduler->cancel(self::PREFIX . $wait->id . ':due');
+      $this->scheduler->cancel(self::KEY_PREFIX . $wait->id . ':due');
     }
   }
 
   /** @param array{class: string, payload: array<string, mixed>, event_id: string}|null $fact */
   private function schedule(string $wait_id, string $reason, \DateTimeImmutable $due, ?array $fact = null): void {
-    $this->scheduler->schedule(new WakeupIntent(WakeKind::Continue, $this->consumer, null, null, null, $due, self::PREFIX . "$wait_id:$reason", $fact));
+    $this->scheduler->schedule(new WakeupIntent(WakeKind::Continue, $this->consumer, null, null, null, $due, self::KEY_PREFIX . "$wait_id:$reason", $fact));
   }
 
   /** @return list<class-string> the event's class, and every parent and interface of it that is an integration event */

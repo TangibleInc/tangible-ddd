@@ -14,7 +14,7 @@ use TangibleDDD\Application\BehaviourWorkflows\Result;
 use TangibleDDD\Application\BehaviourWorkflows\RunInterrupted;
 use TangibleDDD\Application\BehaviourWorkflows\Saga;
 use TangibleDDD\Application\BehaviourWorkflows\WaitLimit;
-use TangibleDDD\Application\BehaviourWorkflows\WaitStillOpen;
+use TangibleDDD\Application\BehaviourWorkflows\WakeNotAnswered;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWake;
 use TangibleDDD\Application\Commands\ICommand;
@@ -293,7 +293,7 @@ final class WaitBench {
       try {
         $this->service()->wake($claim->intent);
         $this->wakeups->complete($claim);
-      } catch(WaitStillOpen $e) {
+      } catch(WakeNotAnswered $e) {
         $errors[] = $e;
         $this->wakeups->retry_later($claim, $e->getMessage(), $this->clock->now()->modify('+2 seconds'));
       } catch(RunInterrupted $e) {
@@ -303,6 +303,17 @@ final class WaitBench {
       }
     }
     return $errors;
+  }
+
+  /** The operator re-arms every wake on their list; the next work() runs them. */
+  public function rearm(): void {
+    foreach($this->for_operator as $key => $intent) {
+      $this->boundary->run(function() use ($key, $intent): void {
+        WorkflowWaits::rearm($this->waits, $key);
+        $this->wakeups->schedule($intent);
+      });
+    }
+    $this->for_operator = [];
   }
 
   public function later(int $seconds): void {

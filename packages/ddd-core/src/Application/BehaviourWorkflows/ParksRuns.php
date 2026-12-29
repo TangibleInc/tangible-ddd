@@ -11,6 +11,7 @@ use TangibleDDD\Domain\Exceptions\InvariantException;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionStatus;
+use TangibleDDD\Domain\ValueObjects\Behaviours\ISagaBehaviour;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItem;
 use TangibleDDD\IncorrectUsage;
 use TangibleDDD\Runtime\Support\Log;
@@ -60,8 +61,9 @@ trait ParksRuns {
       throw new IncorrectUsage(static::class . ' has a phase that waits, so it must implement IWakesByCommand');
     }
     $waits = $this->waits();
-    if( WorkflowWaits::events_of(static::class) !== [] ) {
-      $waits->assert_carries_events();
+    $events = WorkflowWaits::events_of(static::class);
+    if( $events !== [] ) {
+      $waits->assert_hears($events);
     }
   }
 
@@ -103,6 +105,7 @@ trait ParksRuns {
     if( $missing !== [] ) {
       throw new IncorrectUsage(sprintf('%s waits for %s but does not declare it: add #[Awaits(...)] to the class, or nothing would wake the run', static::class, implode(', ', $missing)));
     }
+    $this->waits()->assert_hears($awaited);
   }
 
   private function park(BehaviourWorkflow $workflow): void {
@@ -184,27 +187,54 @@ trait ParksRuns {
       $workflow->maybe_advance($result);
       $this->save_and_check($workflow, $item);
     });
-    $wake->mark_answered();
-    if( $settled && $workflow->is_active() ) {
+    if( !$settled ) {
+      $wake->mark_answered(); // another wake ended the wait first
+      return;
+    }
+    $wake->mark_went_on();
+    if( $workflow->is_active() ) {
       $this->run_from_where_it_stands($workflow);
     }
   }
 
-  /** This wake ended the wait earlier, and the process did not live to run the run on. */
+  /**
+   * This wake ended the wait in an earlier try, which did not get through. It
+   * goes on by itself only when nothing behind the wait has begun; otherwise
+   * once for every time an operator re-arms it.
+   */
   private function pick_up(BehaviourWorkflow $workflow, WorkflowWait $wait, WorkflowWake $wake): void {
-    if( !$workflow->is_active() ) {
-      $wake->mark_answered();
+    $waits = $this->waits();
+    if( !$workflow->is_active() || $waits->open_wait_of($wait->workflow_id) !== null ) {
+      $wake->mark_went_on(); // it ended or waits again, so that try did get through
       return;
     }
-    $started = !$this->item_repo->get_for_step($wait->workflow_id, $workflow->get_current_idx(), $workflow->get_current_phase())->empty();
-    if( $started && $wait->state === WaitState::Settled ) {
+    if( $wait->state === WaitState::Rearmed ) {
+      if( !$waits->take_up($wait) ) {
+        $wake->mark_answered();
+        return;
+      }
+    } elseif( $wait->state === WaitState::Interrupted || $this->has_begun($workflow) ) {
       throw new RunInterrupted(sprintf(
-        'Workflow #%d went on after its wait and the process ended in behaviour %d, phase %d. What that phase did is unknown. Re-arm this wake to run on from there',
+        'Workflow #%d went on after its wait and did not get through. It stands at behaviour %d, phase %d; what it did from there on is unknown. Re-arm this wake to run on from there',
         $wait->workflow_id, $workflow->get_current_idx(), $workflow->get_current_phase()
       ));
     }
-    $wake->mark_answered();
+    $wake->mark_went_on();
     $this->run_from_where_it_stands($workflow);
+  }
+
+  /** Whether any step from where the run stands has a work item. A pass stores the run only when it ends, so a dead one may have got further. */
+  private function has_begun(BehaviourWorkflow $workflow): bool {
+    $here = [$workflow->get_current_idx(), $workflow->get_current_phase()];
+    foreach( $workflow->get_behaviour_configs() as $idx => $config ) {
+      $phases = $config instanceof ISagaBehaviour ? $config->no_phases() : 1;
+      for( $phase = 1; $phase <= $phases; $phase++ ) {
+        if( [$idx, $phase] >= $here && !$this->item_repo->get_for_step((int) $workflow->get_id(), $idx, $phase)->empty() ) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**
