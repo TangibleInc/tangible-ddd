@@ -225,9 +225,12 @@ nothing wakes it.
   independently get a run each.
 - On WordPress, tag the handler ([wiring](wiring-a-consumer.md#workflows-that-wait))
   and pass `IDDDConfig` to the parent constructor. On Symfony both are
-  automatic. A handler that has nowhere to store its wait, or whose events
-  nobody listens for, refuses with `IncorrectUsage` before the first phase of
-  the saga runs. So nobody is invited to a wait that cannot open or end.
+  automatic. A handler that has nowhere to store its wait, or was not tagged,
+  refuses with `IncorrectUsage` before the first phase of the saga runs, so
+  nobody is invited to a wait that cannot open. An event of a plugin that is
+  not active is no reason to refuse, except where a wait for it alone has no
+  time limit: that one would never end, and it is refused when it opens.
+  A run that waits already is never refused.
 - The wake command need not be transactional, and should not be when a phase
   behind the wait sends mail or calls another system. If such a command fails,
   its transaction takes the end of the wait back while the mail is out. The run

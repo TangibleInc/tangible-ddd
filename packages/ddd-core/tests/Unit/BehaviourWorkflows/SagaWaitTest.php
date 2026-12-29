@@ -19,11 +19,13 @@ use TangibleDDD\Application\BehaviourWorkflows\WaitLimit;
 use TangibleDDD\Application\BehaviourWorkflows\WaitState;
 use TangibleDDD\Application\BehaviourWorkflows\WakeNotAnswered;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWait;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowWaits;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWake;
 use TangibleDDD\Application\Commands\ICommand;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Application\Process\AwaitAlarm;
 use TangibleDDD\Application\Process\AwaitEvent;
+use TangibleDDD\Application\Process\Awaits;
 use TangibleDDD\Core\Tests\Unit\Fixtures\OrderPlaced;
 use TangibleDDD\Core\Tests\Unit\Fixtures\RecordingLogger;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ContinueReport;
@@ -36,6 +38,8 @@ use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ResendConfig;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\WaitBench;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\WaitingReporting;
 use TangibleDDD\Domain\BehaviourWorkflow;
+use TangibleDDD\Domain\Events\IIntegrationEvent;
+use TangibleDDD\Domain\Events\IntegrationEvent;
 use TangibleDDD\Domain\Exceptions\InvariantException;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
@@ -639,6 +643,22 @@ final class SagaWaitTest extends TestCase {
     $this->assert_over($id);
   }
 
+  /** Another wake of the same wait can be on the list too, from when it was still open. Re-arming that one decides nothing about the run. */
+  public function test_only_the_wake_that_stopped_can_be_re_armed(): void {
+    $id = $this->release();
+    $this->bench->hooks['sending'] = static fn () => throw new \RuntimeException('timed out after sending');
+    $this->bench->work();
+    $wait = $this->bench->waits->all()[0];
+
+    WorkflowWaits::rearm($this->bench->waits, "wait:{$wait->id}:look");
+    WorkflowWaits::rearm($this->bench->waits, 'continue:7:1');
+    self::assertSame(WaitState::Interrupted, $this->bench->waits->all()[0]->state);
+
+    WorkflowWaits::rearm($this->bench->waits, (string) $wait->settled_by);
+    self::assertSame(WaitState::Rearmed, $this->bench->waits->all()[0]->state);
+    self::assertTrue($this->bench->run($id)->is_active());
+  }
+
   /** The operator's decision is not used up by a try that never got to the run. */
   public function test_a_re_armed_wake_that_does_not_reach_the_run_is_tried_again(): void {
     $id = $this->release();
@@ -927,18 +947,77 @@ final class SagaWaitTest extends TestCase {
     self::assertTrue($this->bench->run(1)->is_active());
   }
 
-  /** Its other event is heard, but this phase does not wait for that one. */
-  public function test_a_wait_for_an_event_that_is_not_heard_is_refused(): void {
+  /** A registry as a host fills it: an event whose plugin is not active gets no subscriber. */
+  private function subscribed_to(string ...$events): void {
     $registry = new SubscriptionRegistry();
-    $registry->add(new Subscriber('acme/workflow-wait@' . ReportSent::class, Subscriber::RESUME, ReportSent::class, static fn () => null));
+    foreach ($events as $event) {
+      $registry->add(new Subscriber("acme/workflow-wait@$event", Subscriber::RESUME, $event, static fn () => null));
+    }
     HostDefaults::provide(ISubscriptionRegistry::class, $registry);
-    $this->bench->handler = TwiceWaitingReporting::class;
+  }
+
+  /** The plugin that publishes the event is switched off. Without a time limit the run would wait forever, with one it ends. */
+  public function test_a_wait_that_nothing_would_ever_end_is_refused(): void {
+    $this->subscribed_to(FieldChanged::class, ReportSent::class);
+    $this->bench->handler = ReportingOnAnotherPlugin::class;
 
     $error = self::thrown(fn () => $this->bench->start(new CorrectionConfig()));
 
     self::assertInstanceOf(IncorrectUsage::class, $error);
-    self::assertStringContainsString(FieldChanged::class, $error->getMessage());
+    self::assertStringContainsString(OtherPluginsEvent::class, $error->getMessage());
     self::assertSame([], $this->bench->waits->all());
+
+    $this->bench->limit = WaitLimit::leave_after(3600);
+    $id = $this->bench->start(new CorrectionConfig());
+    $this->assert_waits($id, 0, 2);
+  }
+
+  /** What the handler also waits for elsewhere is not this saga's concern. */
+  public function test_a_timer_needs_no_event_to_be_heard(): void {
+    $this->subscribed_to(FieldChanged::class, ReportSent::class);
+    $this->bench->handler = ReportingOnAnotherPlugin::class;
+
+    $id = $this->bench->start(new ResendConfig(120));
+    $this->bench->later(120);
+
+    self::assertSame([], $this->bench->work());
+    $this->assert_over($id);
+  }
+
+  /** A host cannot subscribe to an interface everywhere, and that does not depend on who is active. */
+  public function test_an_event_named_by_its_interface_is_refused_where_that_is_not_heard(): void {
+    $this->subscribed_to(FieldChanged::class, ReportSent::class);
+    $this->bench->handler = ReportingOnAnInterface::class;
+
+    self::assertInstanceOf(IncorrectUsage::class, self::thrown(fn () => $this->bench->start(new CorrectionConfig())));
+    $this->assert_did([]);
+  }
+
+  /** The tag got lost in a deploy, or a plugin was switched off, while runs were waiting. Their time still comes. */
+  public function test_a_run_that_waits_already_does_not_need_its_events_to_be_heard(): void {
+    $this->bench->limit = WaitLimit::go_on_after(3600);
+    $corrected = $this->bench->start(new CorrectionConfig());
+    $timed = $this->bench->start(new ResendConfig(120));
+    $this->subscribed_to();
+
+    $this->bench->later(3600);
+
+    self::assertSame([], $this->bench->work());
+    $this->assert_over($corrected);
+    $this->assert_over($timed);
+  }
+
+  /** An upgrade that cannot keep waits yet, or no longer hears the events, still finishes what the old release parked. */
+  public function test_a_run_parked_by_an_older_release_needs_nothing_from_the_host(): void {
+    $config = new ResendConfig();
+    $waiting = BehaviourExecutionResult::builder($config, 1)(true, 'waiting', BehaviourExecutionStatus::waiting);
+    $id = $this->bench->runs->seed(new BehaviourWorkflow(null, 91, 'request', [$config], [$waiting], 0, 1));
+    $this->bench->items->save(new WorkItem(null, $id, 0, 1, '42', WorkItemStatus::waiting, 1));
+    HostDefaults::reset_for_tests();
+
+    $this->bench->fresh()->wake($id);
+
+    self::assertTrue($this->bench->run($id)->is_complete());
   }
 
   /** @return iterable<string, array{class-string<WaitingReporting>, string}> */
@@ -1011,6 +1090,26 @@ final class UnsureReporting extends WaitingReporting {
     );
   }
 }
+
+/** Published by a plugin that is not active: no consumer owns it. */
+final class OtherPluginsEvent extends IntegrationEvent {
+  public function __construct(public readonly int $id = 1) {}
+}
+
+interface ChangesAProfile extends IIntegrationEvent {}
+
+#[Awaits(OtherPluginsEvent::class)]
+#[Honours(ReportingVocabulary::class)]
+final class ReportingOnAnotherPlugin extends WaitingReporting {
+  #[Behaviour]
+  protected function correct(CorrectionConfig $config, WorkItem $item): Saga {
+    return ForgetfulReporting::four_phases(fn () => Result::await(new AwaitEvent(OtherPluginsEvent::class), $this->bench->limit), $this->journal);
+  }
+}
+
+#[Awaits(ChangesAProfile::class)]
+#[Honours(ReportingVocabulary::class)]
+final class ReportingOnAnInterface extends WaitingReporting {}
 
 /** Its command is one transaction. */
 #[Honours(ReportingVocabulary::class)]

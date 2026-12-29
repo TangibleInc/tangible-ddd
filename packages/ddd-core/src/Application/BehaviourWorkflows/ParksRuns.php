@@ -55,16 +55,20 @@ trait ParksRuns {
     ));
   }
 
-  /** Checked when a saga with a waiting phase is built, so before its first phase does anything. */
+  /**
+   * Checked when a saga with a waiting phase starts, before its first phase
+   * does anything. Not later: a run that waits already must be able to end,
+   * whatever has become of its events since.
+   */
   final protected function assert_can_park(): void {
+    $this->waits_to_park_in()->assert_registered(static::class);
+  }
+
+  private function waits_to_park_in(): WorkflowWaits {
     if( !$this instanceof IWakesByCommand ) {
       throw new IncorrectUsage(static::class . ' has a phase that waits, so it must implement IWakesByCommand');
     }
-    $waits = $this->waits();
-    $events = WorkflowWaits::events_of(static::class);
-    if( $events !== [] ) {
-      $waits->assert_hears($events);
-    }
+    return $this->waits();
   }
 
   // ── Parking ──────────────────────────────────────────────────────────────
@@ -90,6 +94,7 @@ trait ParksRuns {
   }
 
   private function assert_can_be_woken(Result $answer, WorkItem $item): void {
+    $waits = $this->waits_to_park_in();
     $step = $this->item_repo->get_for_step($item->workflow_id, $item->behaviour_idx, $item->phase);
     if( count($step) !== 1 ) {
       throw new IncorrectUsage(sprintf('A phase that waits has one work item; phase %d of workflow #%d has %d', $item->phase, $item->workflow_id, count($step)));
@@ -105,7 +110,7 @@ trait ParksRuns {
     if( $missing !== [] ) {
       throw new IncorrectUsage(sprintf('%s waits for %s but does not declare it: add #[Awaits(...)] to the class, or nothing would wake the run', static::class, implode(', ', $missing)));
     }
-    $this->waits()->assert_hears($awaited);
+    $waits->assert_can_end($awaited, $answer->limit);
   }
 
   private function park(BehaviourWorkflow $workflow): void {

@@ -14,6 +14,7 @@ use TangibleDDD\Domain\BehaviourWorkflow;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Domain\Shared\Uuid;
 use TangibleDDD\IncorrectUsage;
+use TangibleDDD\Infra\Consumers\IntegrationHookName;
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Runtime\Delivery\ISubscriptionRegistry;
 use TangibleDDD\Runtime\Delivery\Subscriber;
@@ -193,12 +194,12 @@ final class WorkflowWaits {
   }
 
   /**
-   * An operator re-armed this wake: its run may go on once more. Called by
-   * whatever re-arms an intent, in the same transaction. Any other key, and a
-   * wait that was not interrupted, is left as it is.
+   * An operator re-armed this wake: if its run was interrupted, it may go on
+   * once more. Called by whatever re-arms an intent, in the same transaction.
+   * Another wake of the same wait, or any other key, changes nothing.
    */
   public static function rearm(IWorkflowWaitStore $store, string $wake_key): void {
-    if( preg_match('/^wait:([0-9a-f]{32}):/', $wake_key, $key) ) {
+    if( preg_match('/^wait:([0-9a-f]{32}):/', $wake_key, $key) && $store->find($key[1])?->settled_by === $wake_key ) {
       $store->move($key[1], WaitState::Interrupted, WaitState::Rearmed);
     }
   }
@@ -252,25 +253,50 @@ final class WorkflowWaits {
   // ── The runner's side ────────────────────────────────────────────────────
 
   /**
-   * @param list<class-string<IIntegrationEvent>> $events what the handler, or one of its waits, waits for
-   * @throws IncorrectUsage when none of them could ever wake a run on this host
+   * Can the events this handler waits for reach it here? Asked before a saga
+   * starts, so that a missing tag shows at once and not as a run nothing ever
+   * wakes.
+   *
+   * An event that no active plugin publishes does not count: register() has
+   * nothing to subscribe to, and the saga may not even wait for that one.
+   *
+   * @param class-string<IWakesByCommand> $handler
+   * @throws IncorrectUsage
    */
-  public function assert_hears(array $events): void {
-    if( !$this->scheduler instanceof ICarriesFacts ) {
+  public function assert_registered(string $handler): void {
+    $events = self::events_of($handler);
+    if( $events !== [] && !$this->scheduler instanceof ICarriesFacts ) {
       throw new IncorrectUsage(sprintf('A workflow cannot wait for an event here: %s does not store events with a wakeup', $this->scheduler::class));
     }
-    if( $this->subscriptions === null ) {
-      return; // subscribed at compile time
-    }
     foreach( $events as $event ) {
-      if( in_array(self::subscriber_id($this->consumer, $event), array_column($this->subscriptions->for($event), 'id'), true) ) {
-        return;
+      if( $this->hears($event) || (!interface_exists($event) && IntegrationHookName::resolve($event) === null) ) {
+        continue;
       }
+      throw new IncorrectUsage(sprintf(
+        'Nothing listens for %s on behalf of %s, so it would never wake a run. Tag the handler %s; on WordPress name the class that is published, not an interface',
+        $event, $handler, WaitingWorkflowCatalog::TAG
+      ));
     }
-    throw new IncorrectUsage(sprintf(
-      'Nothing listens for %s on behalf of waiting workflows, so it would never wake a run. Tag the handler %s; an event also needs its own class name (not an interface) and its plugin to be active',
-      implode(' or ', $events), WaitingWorkflowCatalog::TAG
-    ));
+  }
+
+  /**
+   * Can this wait end? With a time limit it does in any case.
+   *
+   * @param list<class-string<IIntegrationEvent>> $events what it waits for
+   * @throws IncorrectUsage
+   */
+  public function assert_can_end(array $events, WaitLimit $limit): void {
+    if( $limit->seconds === null && array_filter($events, $this->hears(...)) === [] ) {
+      throw new IncorrectUsage(sprintf(
+        'A wait without a time limit would never end: nothing listens for %s. Is the plugin that publishes it active?',
+        implode(' or ', $events)
+      ));
+    }
+  }
+
+  private function hears(string $event): bool {
+    return $this->subscriptions === null // subscribed when the container was compiled
+      || in_array(self::subscriber_id($this->consumer, $event), array_column($this->subscriptions->for($event), 'id'), true);
   }
 
   public function find(string $id): ?WorkflowWait {

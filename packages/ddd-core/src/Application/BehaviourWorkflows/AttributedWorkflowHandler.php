@@ -118,7 +118,7 @@ abstract class AttributedWorkflowHandler extends WorkflowHandler {
     // class would win over a behaviour method with the same name.
     $execute = \Closure::bind(fn(array $arguments) => $this->$method(...$arguments), $this, static::class);
     $answer = $execute(array_slice([$config, $item, $previous], 0, $count));
-    if( $answer instanceof Saga && $answer->has_waiting_phase() ) {
+    if( $previous === null && $answer instanceof Saga && $answer->has_waiting_phase() ) {
       $this->assert_can_park();
     }
     return $answer;

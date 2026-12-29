@@ -119,6 +119,9 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
       // Stored by another transaction since this one took its snapshot; a
       // locking read sees it, and locks only the row now that it exists.
       $id = $db->get_var($db->prepare("SELECT id FROM `{$this->table()}` WHERE idempotency_key = %s FOR UPDATE", $i->key));
+      if ($db->last_error !== '') { // reset by the next query
+        throw new \RuntimeException("Wakeup intent {$i->key} was not stored in {$this->table()}: {$db->last_error}");
+      }
     }
     $row = $db->get_row($db->prepare("SELECT id, status FROM `{$this->table()}` WHERE id = %d FOR UPDATE", (int) $id));
     if (!$row) {

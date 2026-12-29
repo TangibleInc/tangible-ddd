@@ -130,8 +130,18 @@ function wire_module(string $host_prefix, string $namespace_root): void {
   if ($runner !== null) {
     register_process_entries($module->config(), $runner, $remaining);
   }
-  if( workflow_waits_enabled($module->config()) ) {
+  $wire_waits = static function() use ($module, $container): void {
     register_waiting_workflows($module->config(), waiting_workflows_of($container));
+  };
+  if( workflow_waits_enabled($module->config()) ) {
+    $wire_waits();
+  } else {
+    // This runs before the migration of the same request does.
+    add_action(TABLES_INSTALLED_ACTION, static function(IDDDConfig $installed) use ($host_prefix, $wire_waits): void {
+      if( $installed->prefix() === $host_prefix ) {
+        $wire_waits();
+      }
+    }, 10, 1);
   }
 
   $state['boots'][$namespace_root]['wired'] = true;
