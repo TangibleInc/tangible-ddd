@@ -210,6 +210,58 @@ final class OperationalQueriesTest extends TestCase
         self::assertNull($loom['brackets'][0]['command_id']);
     }
 
+    public function test_workflow_list_says_what_a_parked_run_waits_for(): void
+    {
+        $db = new ScriptedDatabase();
+        $db->values = [3];
+        $db->columns = [['id', 'ref_id', 'ref_type', 'root_workflow_id', 'behaviour_configs', 'behaviour_results', 'current_idx', 'current_phase', 'is_complete', 'is_failed', 'created_at']];
+        $run = ['ref_id' => '9', 'ref_type' => 'request', 'root_workflow_id' => null, 'behaviour_configs' => '[]', 'behaviour_results' => '[]', 'current_idx' => '0', 'current_phase' => '1', 'is_complete' => '0', 'is_failed' => '0', 'created_at' => 'now'];
+        $db->resultSets = [
+            [['id' => '8'] + $run, ['id' => '7'] + $run, ['id' => '6'] + $run],
+            [], // items
+            [], // forks
+            [], // meta side table
+            [   // one row per awaited event; an alarm has none
+                ['workflow_id' => '8', 'id' => 'a', 'state' => 'open', 'opened_at' => '2026-12-29 10:00:00', 'due_at' => '2026-12-30 10:00:00', 'event_class' => 'App\\Answered'],
+                ['workflow_id' => '8', 'id' => 'a', 'state' => 'open', 'opened_at' => '2026-12-29 10:00:00', 'due_at' => '2026-12-30 10:00:00', 'event_class' => 'App\\Withdrawn'],
+                ['workflow_id' => '7', 'id' => 'b', 'state' => 'interrupted', 'opened_at' => '2026-12-29 09:00:00', 'due_at' => null, 'event_class' => 'App\\Answered'],
+                ['workflow_id' => '7', 'id' => 'c', 'state' => 'open', 'opened_at' => '2026-12-29 11:00:00', 'due_at' => '2026-12-29 12:00:00', 'event_class' => null],
+            ],
+        ];
+
+        $page = (new WorkflowQuery(new FakeDDDConfig(), $db))->list([]);
+
+        self::assertSame([
+            'state' => 'open',
+            'opened_at' => '2026-12-29 10:00:00',
+            'due_at' => '2026-12-30 10:00:00',
+            'events' => ['App\\Answered', 'App\\Withdrawn'],
+        ], $page['rows'][0]['wait']);
+        self::assertSame(
+            ['state' => 'open', 'opened_at' => '2026-12-29 11:00:00', 'due_at' => '2026-12-29 12:00:00', 'events' => []],
+            $page['rows'][1]['wait'],
+            'the newest wait is the one the run stands in',
+        );
+        self::assertNull($page['rows'][2]['wait']);
+        $waits = end($db->prepared)['sql'];
+        self::assertStringNotContainsString('awaited', $waits, 'what an event has to match can be personal data');
+        self::assertStringNotContainsString('await_key', $waits, 'what an event has to match can be personal data');
+    }
+
+    public function test_workflow_list_works_before_the_wait_tables_exist(): void
+    {
+        $db = new ScriptedDatabase();
+        $db->missingTables = ['wp_test_behaviour_workflow_waits'];
+        $db->values = [1];
+        $db->columns = [['id', 'ref_id', 'ref_type', 'root_workflow_id', 'behaviour_configs', 'behaviour_results', 'current_idx', 'current_phase', 'is_complete', 'is_failed', 'created_at']];
+        $db->resultSets = [[['id' => '8', 'ref_id' => '9', 'ref_type' => 'request', 'root_workflow_id' => null, 'behaviour_configs' => '[]', 'behaviour_results' => '[]', 'current_idx' => '0', 'current_phase' => '1', 'is_complete' => '0', 'is_failed' => '0', 'created_at' => 'now']]];
+
+        $page = (new WorkflowQuery(new FakeDDDConfig(), $db))->list([]);
+
+        self::assertNull($page['rows'][0]['wait']);
+        self::assertStringNotContainsString('behaviour_workflow_waits', implode("\n", $db->queries));
+    }
+
     public function test_outbox_and_dead_letter_lists_preserve_filters_and_integer_fields(): void
     {
         $outboxDb = new ScriptedDatabase();

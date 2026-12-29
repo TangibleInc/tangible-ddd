@@ -20,6 +20,8 @@ use TangibleDDD\WordPress\Adapter\WpdbTransactionBoundary;
 use TangibleDDD\WordPress\Adapter\WpdbWakeupScheduler;
 use TangibleDDD\WordPress\Adapter\WpdbWorkflowWaitStore;
 use TangibleDDD\WordPress\Adapter\WpRelayTick;
+use TangibleDDD\WordPress\Admin\Dashboard\Query\WorkflowQuery;
+use TangibleDDD\WordPress\Admin\Dashboard\WpDatabase;
 
 use function TangibleDDD\WordPress\ddd_maybe_migrate;
 use function TangibleDDD\WordPress\ddd_schema_version_key;
@@ -194,6 +196,20 @@ final class WpWorkflowWaitTest extends V8TestCase {
     self::assertSame(['invite', 'send', 'send'], WaitingWorkflow::$did);
     self::assertTrue(WaitingWorkflow::stored($id)->is_complete());
     self::assertSame(0, $this->waits());
+  }
+
+  public function test_the_workflow_page_names_the_event_a_run_waits_for_until_it_goes_on(): void {
+    $this->installed();
+    WaitingWorkflow::begin();
+    $page = new WorkflowQuery($this->config, new WpDatabase($this->wpdb));
+
+    $wait = $page->list([])['rows'][0]['wait'];
+
+    self::assertSame(['open', [V8Fact::class]], [$wait['state'], $wait['events']]);
+    self::assertEqualsWithDelta(3600, strtotime("{$wait['due_at']} UTC") - strtotime("{$wait['opened_at']} UTC"), 1);
+    WaitingWorkflow::$answered = true;
+    $this->fire_due();
+    self::assertNull($page->list([])['rows'][0]['wait']);
   }
 
   /** wpdb reports a failed write only by its return value, which the workflow repositories ignore. */

@@ -67,6 +67,7 @@ final class WorkflowQuery
         $itemsByWorkflow = [];
         $forksByWorkflow = [];
         $metaByWorkflow = [];
+        $waitByWorkflow = [];
         if ($ids !== []) {
             $placeholders = implode(',', array_fill(0, count($ids), '%d'));
             $itemRows = $this->db->results($this->db->prepare(
@@ -109,6 +110,7 @@ final class WorkflowQuery
                     $metaByWorkflow[(int) $metaRow['id']][(string) $metaRow['meta_key']] = $metaRow['meta_value'];
                 }
             }
+            $waitByWorkflow = $this->waitsOf($ids, $placeholders);
         }
 
         foreach ($rows as &$row) {
@@ -127,6 +129,7 @@ final class WorkflowQuery
             }
             $row['items'] = $itemsByWorkflow[$row['id']] ?? [];
             $row['forks'] = $forksByWorkflow[$row['id']] ?? [];
+            $row['wait'] = $waitByWorkflow[$row['id']] ?? null;
             // The loom, correlation-less: no command windows here, so brackets
             // come back unbound — renumber them by time as EXECUTIONS (the
             // trace view owns real pass binding).
@@ -150,5 +153,51 @@ final class WorkflowQuery
             'per_page' => $perPage,
             'pages' => (int) ceil($total / $perPage),
         ];
+    }
+
+    /**
+     * The newest wait of each run. Only the names of the awaited events: what
+     * an event has to match can be personal data.
+     *
+     * @param list<int> $ids
+     * @return array<int, array{state: string, opened_at: string, due_at: ?string, events: list<string>}>
+     */
+    private function waitsOf(array $ids, string $placeholders): array
+    {
+        $waits = $this->config->table('behaviour_workflow_waits');
+        $routes = $this->config->table('behaviour_workflow_wait_routes');
+        if (! $this->db->tableExists($waits)) {
+            return [];
+        }
+        $rows = $this->db->results($this->db->prepare(
+            'SELECT w.workflow_id,w.id,w.state,w.opened_at,w.due_at,r.event_class '
+            . "FROM `{$waits}` w LEFT JOIN `{$routes}` r ON r.wait_id=w.id "
+            . "WHERE w.workflow_id IN ({$placeholders}) "
+            . "ORDER BY w.opened_at,w.state='open',w.id,r.event_class",
+            $ids,
+        ));
+        $newest = [];
+        foreach ($rows as $row) {
+            $run = (int) $row['workflow_id'];
+            if (($newest[$run]['id'] ?? null) !== $row['id']) {
+                $newest[$run] = [
+                    'id' => $row['id'],
+                    'state' => (string) $row['state'],
+                    'opened_at' => (string) $row['opened_at'],
+                    'due_at' => $row['due_at'],
+                    'events' => [],
+                ];
+            }
+            // One class can be awaited under several keys.
+            if ($row['event_class'] !== null && ! in_array($row['event_class'], $newest[$run]['events'], true)) {
+                $newest[$run]['events'][] = (string) $row['event_class'];
+            }
+        }
+
+        return array_map(static function (array $wait): array {
+            unset($wait['id']);
+
+            return $wait;
+        }, $newest);
     }
 }
