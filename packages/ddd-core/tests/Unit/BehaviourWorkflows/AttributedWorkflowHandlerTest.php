@@ -11,6 +11,7 @@ use TangibleDDD\Application\BehaviourWorkflows\AttributedWorkflowHandler;
 use TangibleDDD\Application\Commands\ICommand;
 use TangibleDDD\Core\Tests\Unit\Fixtures\RecordingLogger;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\AttributedReporting;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\BriefReporting;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ContractReporting;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\CorrectionConfig;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\DispatchingReporting;
@@ -37,6 +38,7 @@ use TangibleDDD\Runtime\Ids\DeterministicCommandId;
 
 require_once dirname(__DIR__) . '/Fixtures/Workflow/WorkflowFixtures.php';
 require_once dirname(__DIR__) . '/Fixtures/Workflow/ReportingFixtures.php';
+require_once dirname(__DIR__) . '/Fixtures/Workflow/WaitFixtures.php';
 
 /**
  * What an attributed handler refuses, and that it refuses before the first
@@ -286,6 +288,30 @@ final class AttributedWorkflowHandlerTest extends TestCase {
     $reporting->answer = [self::run_of(new NoticeConfig())];
     self::assert_throws(\RuntimeException::class, static fn () => $reporting->handle(self::command()));
     self::assertTrue($this->runs->get_by_id(2)->is_active());
+  }
+
+  public function test_a_behaviour_may_answer_with_the_short_result(): void {
+    $reporting = $this->fresh(BriefReporting::class);
+    $reporting->failing = ['down'];
+    $reporting->answer = [self::run_of(new NoticeConfig(['ok', 'skip', 'down']))];
+
+    $reporting->handle(self::command());
+
+    $items = $this->items->get_for_step(1, 0, 1);
+    self::assertSame([WorkItemStatus::done, WorkItemStatus::skipped], [$items[0]->status, $items[1]->status]);
+    self::assertTrue($this->runs->get_by_id(1)->is_complete());
+    self::assertSame(['down'], $this->items->get_for_step(2, 0, 1)->item_keys(), 'the failed one was forked');
+  }
+
+  /** Only a phase marked with Saga::wait() can wait; the run stays as it was. */
+  public function test_an_ordinary_behaviour_that_tries_to_wait_is_refused(): void {
+    $id = $this->runs->seed(self::run_of(new NoticeConfig(['wait'])));
+    $before = $this->runs->rows;
+
+    self::assert_throws(IncorrectUsage::class, fn () => $this->fresh(BriefReporting::class)->redeliver($id));
+
+    self::assertSame($before, $this->runs->rows);
+    self::assertSame(WorkItemStatus::pending, $this->items->get_for_step($id, 0, 1)[0]->status);
   }
 
   public function test_a_behaviour_dispatches_under_its_work_items_command_id(): void {

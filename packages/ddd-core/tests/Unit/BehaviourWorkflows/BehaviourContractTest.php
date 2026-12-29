@@ -193,6 +193,14 @@ final class BehaviourContractTest extends TestCase {
     self::assertSame([NoticeConfig::class => ['m', 1]], $contract->methods);
   }
 
+  public function test_an_ordinary_behaviour_may_return_the_short_result(): void {
+    $handler = self::handler_with(
+      '#[\TangibleDDD\Application\BehaviourWorkflows\Behaviour] protected function m(\\' . NoticeConfig::class . ' $c): \\' . \TangibleDDD\Application\BehaviourWorkflows\Result::class . ' { throw new \RuntimeException(); }',
+    );
+
+    self::assertSame([NoticeConfig::class => ['m', 1]], BehaviourContract::compile($handler)->methods);
+  }
+
   public function test_a_config_built_by_a_factory_is_a_concrete_config(): void {
     $handler = self::handler_with(
       '#[\TangibleDDD\Application\BehaviourWorkflows\Behaviour] protected function m(\\' . FactoryConfig::class . ' $c): \\' . Result::class . ' { throw new \RuntimeException(); }',
