@@ -9,7 +9,14 @@ use TangibleDDD\Domain\Shared\DirectJsonLifecycleValue;
 /**
  * Captures the result of executing a behaviour step (or phase within a saga).
  *
- * This is designed to be JSON-serializable and persisted in the workflow table.
+ * A run stores the latest one of each behaviour as JSON. Which items ran, and
+ * how often, is on the work items; which command ran them is in the audit
+ * (Runtime\Audit\WorkflowPass).
+ *
+ * $history, $batch_success and $batch_error are what a run stored before
+ * 0.9.7 to answer those questions. WorkflowHandler no longer writes them.
+ * They still decode, and the methods that read them still work, for a
+ * consumer that drives its runs through BehaviourWorkflow::maybe_advance().
  */
 final class BehaviourExecutionResult extends DirectJsonLifecycleValue {
 
@@ -59,6 +66,8 @@ final class BehaviourExecutionResult extends DirectJsonLifecycleValue {
 
   /**
    * Append this result into history and return a new "followed-up" result chain.
+   *
+   * @deprecated 0.9.7
    */
   public function follow_up(BehaviourExecutionResult $result): BehaviourExecutionResult {
     $new_history = $this->history;
@@ -88,18 +97,12 @@ final class BehaviourExecutionResult extends DirectJsonLifecycleValue {
     );
   }
 
+  /** @deprecated 0.9.7: read the attempts of the work items */
   public function get_count_retries(): int {
     return $this->get_count_status(BehaviourExecutionStatus::failed);
   }
 
-  /** How often this result's phase has failed so far, this result included. */
-  public function get_count_phase_failures(): int {
-    return count(array_filter(
-      [$this, ...$this->history],
-      fn(self $result) => $result->phase === $this->phase && $result->status === BehaviourExecutionStatus::failed,
-    ));
-  }
-
+  /** @deprecated 0.9.7 */
   public function exceeded_batch_runs(int $total_size, int $batch_size): bool {
     return $this->get_count_status(BehaviourExecutionStatus::batched) * $batch_size > $total_size * 1.4;
   }
@@ -116,10 +119,11 @@ final class BehaviourExecutionResult extends DirectJsonLifecycleValue {
     return $this->status !== BehaviourExecutionStatus::failed ? $this->phase + 1 : $this->phase;
   }
 
-  // Restored (removed in 1f6ea33's refactor, but cred's execute_batch still
-  // depends on them). They recurse over $history, which the current model still
-  // maintains, so the restore is faithful to the original semantics. The
-  // longer-term direction is a work-item ledger (items->done()/failed()).
+  // The next three read the whole chain. tangible-cred 0.7.0 to 0.7.9 finds the
+  // items it has left with them, and one of those can share a site with a
+  // plugin that brings this version of the framework.
+
+  /** @deprecated 0.9.7: read the work items ($items->done()) */
   public function get_all_success_batch(): array {
     $batch_success = $this->batch_success;
     foreach ($this->history as $result) {
@@ -128,6 +132,7 @@ final class BehaviourExecutionResult extends DirectJsonLifecycleValue {
     return $batch_success;
   }
 
+  /** @deprecated 0.9.7: read the work items ($items->failed()) */
   public function get_all_error_batch(): array {
     $batch_error = $this->batch_error;
     foreach ($this->history as $result) {
@@ -136,23 +141,13 @@ final class BehaviourExecutionResult extends DirectJsonLifecycleValue {
     return array_values(array_unique($batch_error));
   }
 
+  /** @deprecated 0.9.7: read the work items ($items->failed()) */
   public function get_unresolved_error_batch(array $new_batch_success = []): array {
     return array_diff(
       $this->get_all_error_batch(),
       [...$this->get_all_success_batch(), ...$new_batch_success]
     );
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // NOTE: batch_success and batch_error are kept for AUDIT PURPOSES ONLY.
-  //
-  // With the work item ledger, operational logic should query items directly:
-  //   - items->done()   instead of get_all_success_batch()
-  //   - items->failed() instead of get_all_error_batch()
-  //
-  // The batch arrays in results provide a historical audit trail of what
-  // happened in each chunk execution, useful for debugging and support.
-  // ─────────────────────────────────────────────────────────────────────────────
 
   /**
    * Builder to produce execution results with consistent type + phase.
@@ -175,6 +170,7 @@ final class BehaviourExecutionResult extends DirectJsonLifecycleValue {
     };
   }
 
+  /** @deprecated 0.9.7: use builder(), or a BehaviourWorkflows\Result */
   public static function builder_batched(BaseBehaviourConfig $config, int $phase = 1): Closure {
     return static function(
       bool $success,

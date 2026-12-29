@@ -8,7 +8,7 @@ A rollback here means this: every plugin that bundles `tangible/ddd` 0.9 goes ba
 
 | Left behind by 0.9 | What 0.6 does with it |
 |---|---|
-| Schema version 8 (the nullable `intents` column on `command_audit`, the same v8 as 0.6.13), schema version 9 (no table change, the same v9 as 0.6.16), schema version 10 (new tables `{prefix}_ddd_wakeups`, `{prefix}_ddd_delivery_ledger`, `{prefix}_ddd_relay_pauses`; nullable columns `ignition_key`, `quarantine_reason`, `version`, `start_path` on `long_processes`, and `claim_token` on the outbox), schema version 11 (the nullable `fact` column on `{prefix}_ddd_wakeups`, which holds a parked answer) and schema version 12 (new tables `{prefix}_behaviour_workflow_waits` and `{prefix}_behaviour_workflow_wait_routes`) | Ignores them (0.6.13 writes `command_audit.intents`; earlier 0.6.x leave it NULL). 0.6 tolerates an installed schema newer than its own `DDD_SCHEMA_VERSION`, and it never reads `{prefix}_ddd_wakeups`. Leave the schema in place. Never drop the v8, v10 or v11 columns or the v12 tables. |
+| Schema version 8 (the nullable `intents` column on `command_audit`, the same v8 as 0.6.13), schema version 9 (no table change, the same v9 as 0.6.16), schema version 10 (new tables `{prefix}_ddd_wakeups`, `{prefix}_ddd_delivery_ledger`, `{prefix}_ddd_relay_pauses`; nullable columns `ignition_key`, `quarantine_reason`, `version`, `start_path` on `long_processes`, and `claim_token` on the outbox), schema version 11 (the nullable `fact` column on `{prefix}_ddd_wakeups`, which holds a parked answer), schema version 12 (new tables `{prefix}_behaviour_workflow_waits` and `{prefix}_behaviour_workflow_wait_routes`) and schema version 13 (new table `{prefix}_behaviour_workflow_passes`, audit only) | Ignores them (0.6.13 writes `command_audit.intents`; earlier 0.6.x leave it NULL). 0.6 tolerates an installed schema newer than its own `DDD_SCHEMA_VERSION`, and it never reads `{prefix}_ddd_wakeups`. Leave the schema in place. Never drop the v8, v10 or v11 columns or the v12 and v13 tables. |
 | Outbox rows | Relays them. 0.9 keeps writing status `completed`, so the 0.6 purge and stats still see them. A row 0.9 wrote with a delay has an absolute `scheduled_at` and `delay_seconds = 0`, so 0.6 does not delay it a second time. |
 | An outbox row 0.9 had claimed (`claim_token`, `locked_until` and `locked_by` set) | Skips it until `locked_until` passes, then relays it. |
 | Pending wakeup intents (process continuations and await timeouts) | Fires them. 0.9 projects every intent to Action Scheduler when it schedules it, on the 0.6 hooks `{prefix}_process_continue` and `{prefix}_await_timeout` with the 0.6 arguments, future-dated to the due time. |
@@ -86,11 +86,12 @@ The winner is authoritative. `TANGIBLE_DDD_VERSION` and the dashboard can show a
   ```
 
 - **Workflow runs that wait stay parked.** Their wakes have no callback, so each one that comes due shows as a failed `{prefix}_ddd_workflow_wake` action. The wake's own row stays pending, so nothing is lost. 0.9.5 repeats such an action on every relay tick.
+- **A workflow run can get up to two more tries.** 0.9.6 and older count them in the result history, which 0.9.7 no longer writes, so an older copy starts counting again for the step a run stands at. Its dashboard also shows fewer passes for runs that 0.9.7 worked on.
 
 ## Roll forward again
 
 1. Restore the 0.9 builds and confirm the winner as above.
-2. Nothing migrates twice. Schema v8, v10, v11 and v12 are already installed, and the migration ledger skips them. 0.6 left no intent rows for the continuations and timeouts it scheduled, and the stranded scan handles that: it mints no intent while a 0.6-queued action for the process exists.
+2. Nothing migrates twice. Schema v8 and v10 to v13 are already installed, and the migration ledger skips them. 0.6 left no intent rows for the continuations and timeouts it scheduled, and the stranded scan handles that: it mints no intent while a 0.6-queued action for the process exists.
 3. Run one relay tick and check the operator view:
 
    ```sh

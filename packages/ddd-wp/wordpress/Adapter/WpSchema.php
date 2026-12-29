@@ -36,6 +36,9 @@ final class WpSchema {
   /** What parked workflow runs wait for: `{prefix}_behaviour_workflow_waits` and its routes. */
   public const V12 = 12;
 
+  /** What each audited command did to a workflow run: `{prefix}_behaviour_workflow_passes`. */
+  public const V13 = 13;
+
   /**
    * After a failed explicit migration, ddd_maybe_migrate() retries at most
    * this often (option `{prefix}_ddd_migration_retry_at`; delete it to
@@ -65,6 +68,10 @@ final class WpSchema {
 
   public static function is_v12(IConsumerIdentity|string $consumer): bool {
     return self::at_least($consumer, self::V12);
+  }
+
+  public static function is_v13(IConsumerIdentity|string $consumer): bool {
+    return self::at_least($consumer, self::V13);
   }
 
   /**

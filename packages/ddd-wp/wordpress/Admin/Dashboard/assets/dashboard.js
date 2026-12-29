@@ -797,7 +797,7 @@
         (d.workflows||[]).forEach(function(w){ _traceWorkflowsById[w.id]=w; });
         traceWf.innerHTML='';
       }
-      // ── The Loom: segments (behaviour × item cells) + brackets (pass windows). ──
+      // ── The Loom: segments (behaviour × item cells) + brackets (recorded passes). ──
       // Geometry constants shared by tape + bracket rail; all ordinal, never time-scaled.
       var LOOM_CELL=16, LOOM_GAP=3, LOOM_SEG_GAP=18, LOOM_TIER1_MAX=32, LOOM_TIER2_MAX=200;
       function loomCellX(segs, seg, cell){
@@ -819,15 +819,15 @@
           return '<span class="loom-seg">'+s.items.map(function(it){
             var cls=it.status==='done'||it.status==='skipped'?'done':(it.status==='failed'?'fail':(it.status==='waiting'?'wait':(it.status==='ghost'?'ghost':'pend')));
             var dots=it.attempts>1?'<i class="loom-ticks">'+Array(Math.min(it.attempts,4)).join('&middot;')+'&middot;</i>':'';
-            return '<span class="loom-cell '+cls+'" title="'+esc(it.key)+' &middot; '+esc(it.status)+' &middot; '+it.attempts+' attempt'+(it.attempts!==1?'s':'')+'">'+dots+'</span>';
+            return '<span class="loom-cell '+cls+'" title="'+esc(it.key)+(it.phase>1||(s.items[0]&&s.items[s.items.length-1].phase>1)?' &middot; phase '+it.phase:'')+' &middot; '+esc(it.status)+' &middot; '+it.attempts+' attempt'+(it.attempts!==1?'s':'')+'">'+dots+'</span>';
           }).join('')+'</span>';
         }).join('');
         var rail=brackets.map(function(b){
           if(!b.from) return '';
           var x0=loomCellX(segs,b.from.seg,b.from.cell), x1=loomCellX(segs,b.to.seg,b.to.cell)+LOOM_CELL;
-          return '<span class="loom-bracket'+(b.errors?' err':'')+(b.pass===null?' unbound':'')+'" data-cmd="'+esc(b.command_id||'')+'" style="left:'+x0+'px;width:'+(x1-x0)+'px" '
-            +'title="pass '+(b.pass===null?'?':b.pass)+' &middot; '+b.keys.length+' item'+(b.keys.length!==1?'s':'')+(b.cut?' &middot; stopped with work remaining':'')+(b.errors?' &middot; '+b.errors+' failed':'')+'">'
-            +'<b>'+(b.pass===null?'?':b.pass)+(b.cut?' &#8961;':'')+'</b></span>';
+          return '<span class="loom-bracket'+(b.errors?' err':'')+'" data-cmd="'+esc(b.command_id)+'" style="left:'+x0+'px;width:'+(x1-x0)+'px" '
+            +'title="pass '+b.pass+' &middot; '+b.keys.length+' item'+(b.keys.length!==1?'s':'')+(b.cut?' &middot; stopped with work remaining':'')+(b.waiting?' &middot; waiting':'')+(b.errors?' &middot; '+b.errors+' failed':'')+'">'
+            +'<b>'+b.pass+(b.cut?' &#8961;':'')+'</b></span>';
         }).join('');
         return '<div class="loom">'
           +'<div class="loom-labels">'+labels+'</div>'
@@ -854,9 +854,22 @@
             +'<span class="loom-count">'+s.done+'/'+s.total+(s.failed?' &middot; <span class="lm-err">'+s.failed+'&times;</span>':'')+'</span></div>';
         }).join('');
         var ruler=brackets.length?'<div class="loom-ruler">'+brackets.map(function(b){
-          return '<span class="loom-pblk'+(b.errors?' err':'')+'" data-cmd="'+esc(b.command_id||'')+'" style="flex:'+Math.max(b.keys.length,1)+'" title="pass '+(b.pass===null?'?':b.pass)+' &middot; '+b.keys.length+' items'+(b.errors?' &middot; '+b.errors+' failed':'')+'">'+(b.pass===null?'?':b.pass)+' &times;'+b.keys.length+'</span>';
+          return '<span class="loom-pblk'+(b.errors?' err':'')+'" data-cmd="'+esc(b.command_id)+'" style="flex:'+Math.max(b.keys.length,1)+'" title="pass '+b.pass+' &middot; '+b.keys.length+' items'+(b.errors?' &middot; '+b.errors+' failed':'')+'">'+b.pass+' &times;'+b.keys.length+'</span>';
         }).join('')+'</div>':'';
         return '<div class="loom loom-dense">'+rows+ruler+'</div>';
+      }
+      // The passes as a table, for the trace drawer and the workflows screen.
+      function loomLedger(loom){
+        if(!loom.brackets.length){
+          var tried=loom.segments.some(function(s){ return s.items.some(function(it){ return it.attempts>0; }); });
+          return tried?'<div class="idm" style="margin-top:14px">No passes on record. They are kept from 0.9.7 on, by the audit.</div>':'';
+        }
+        return '<div class="jlbl" style="margin-top:14px">pass ledger</div>'
+          +'<table class="loom-ledger"><tr><th>pass</th><th>worked on</th><th>items</th><th>result</th></tr>'
+          +loom.brackets.map(function(b){
+            var note=(b.spans||[]).map(function(s){ var seg=loom.segments[s.seg]||{}; return esc(seg.label||('b'+s.seg))+' '+s.count; }).join(' → ')||(b.keys.length?'items that moved to a fork':'resolve · no items');
+            return '<tr'+(b.errors?' class="err"':'')+' data-cmd="'+esc(b.command_id)+'"><td>'+b.pass+'</td><td>'+note+'</td><td>'+b.keys.length+'</td><td>'+(b.errors?b.errors+' failed':(b.waiting?'waiting':'ok'))+(b.cut?' &#8961;':'')+'</td></tr>';
+          }).join('')+'</table>';
       }
       // Drawer Workflow tab: the loom + pass ledger + meta chips for the
       // workflow a pass command belongs to. Rendered shell-side (the loom
@@ -874,17 +887,11 @@
             return '<span class="chip">'+esc(k)+' <b>'+esc(v)+'</b></span>';
           }).join('');
         }
-        var ledger=loom.brackets.length?'<div class="jlbl" style="margin-top:14px">pass ledger</div>'
-          +'<table class="loom-ledger"><tr><th>pass</th><th>window</th><th>items</th><th>result</th></tr>'
-          +loom.brackets.map(function(b){
-            var note=(b.spans||[]).map(function(s){ var seg=loom.segments[s.seg]||{}; return esc(seg.label||('b'+s.seg))+' '+s.count; }).join(' → ')||'resolve · no items';
-            return '<tr'+(b.errors?' class="err"':'')+' data-cmd="'+esc(b.command_id||'')+'"><td>'+(b.pass===null?'?':b.pass)+'</td><td>'+note+'</td><td>'+b.keys.length+'</td><td>'+(b.errors?b.errors+' failed':'ok')+(b.cut?' &#8961;':'')+'</td></tr>';
-          }).join('')+'</table>':'';
         return '<div class="loom-drawer-id">'+esc(w.ref_type)+' #'+w.ref_id
           +(w.root_workflow_id?' &middot; fork of wf #'+w.root_workflow_id:'')
           +' <span class="wft-badge '+statusTxt+'">'+statusTxt+'</span> <span class="idm">wf #'+w.id+'</span></div>'
           +(chips?'<div class="chips" style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px">'+chips+'</div>':'')
-          +renderLoom(loom)+ledger;
+          +renderLoom(loom)+loomLedger(loom);
       }
       function drawerCtx(){
         return {
@@ -1185,18 +1192,6 @@
           .then(function(r){return r.json();}).then(function(d){ renderWorkflows(d); $('#tddd-proc-count').textContent=d.total+' workflows'; })
           .catch(function(e){ el.innerHTML='<div class="empty2">Error: '+esc(e.message)+'</div>'; });
       }
-      // Executions ledger for the workflows screen: same table as the drawer,
-      // but ordinals are time-ordered EXECUTIONS (no correlation context here,
-      // so no command binding — the trace view owns real pass identity).
-      function loomRunLedger(loom){
-        if(!loom.brackets.length) return '';
-        return '<div class="lane-lbl" style="margin-top:14px">execution ledger</div>'
-          +'<table class="loom-ledger"><tr><th>run</th><th>window</th><th>items</th><th>result</th></tr>'
-          +loom.brackets.map(function(b){
-            var note=(b.spans||[]).map(function(s){ var seg=loom.segments[s.seg]||{}; return esc(seg.label||('b'+s.seg))+' '+s.count; }).join(' → ')||'resolve · no items';
-            return '<tr'+(b.errors?' class="err"':'')+'><td>'+b.pass+'</td><td>'+note+'</td><td>'+b.keys.length+'</td><td>'+(b.errors?b.errors+' failed':'ok')+(b.cut?' &#8961;':'')+'</td></tr>';
-          }).join('')+'</table>';
-      }
       // What a parked run waits for, by event name only.
       function waitLine(w){
         if(!w) return '';
@@ -1231,8 +1226,8 @@
             +'<span class="badge b-'+sb+'">'+statusTxt+'</span>'
             +'<span class="pname">'+esc(w.ref_type)+' #'+w.ref_id+' <span style="color:var(--faint);font-weight:400">wf #'+w.id+'</span>'+isFork+'</span>'
             +'<span class="wbar" title="work-items done"><span class="wbar-t"><i style="width:'+ipct+'%"></i></span><span class="wbar-n">'+idone+'/'+itot+'</span></span>'
-            +'<span class="pmeta">'+corrChip+'<span>'+loom.brackets.length+' run'+(loom.brackets.length!==1?'s':'')+'</span>'+(w.forks.length?'<span>'+w.forks.length+' fork'+(w.forks.length>1?'s':'')+'</span>':'')+'<span>'+rel(w.updated_at)+'</span></span></div>'
-            +'<div class="pbody">'+waitLine(w.wait)+renderLoom(loom)+loomRunLedger(loom)
+            +'<span class="pmeta">'+corrChip+(loom.brackets.length?'<span>'+loom.brackets.length+' pass'+(loom.brackets.length!==1?'es':'')+'</span>':'')+(w.forks.length?'<span>'+w.forks.length+' fork'+(w.forks.length>1?'s':'')+'</span>':'')+'<span>'+rel(w.updated_at)+'</span></span></div>'
+            +'<div class="pbody">'+waitLine(w.wait)+renderLoom(loom)+loomLedger(loom)
             +(forks?'<div class="lane-lbl" style="margin-top:14px">forks</div><div class="forks">'+forks+'</div>':'')
             +'</div></div>';
         }).join('');

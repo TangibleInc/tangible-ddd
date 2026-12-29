@@ -167,7 +167,7 @@ final class WpConformanceRuntime {
   public function installSchema(int $firstProcessId): void {
     global $wpdb;
     install_tables($this->config);
-    update_option(ddd_schema_version_key($this->config), WpSchema::V12, false);
+    update_option(ddd_schema_version_key($this->config), WpSchema::V13, false);
     $this->rows->create();
     if ($wpdb->query(sprintf('ALTER TABLE `%s` AUTO_INCREMENT = %d', $this->config->table('long_processes'), $firstProcessId)) === false) {
       throw new \RuntimeException("conformance-wp: could not set the process id base: {$wpdb->last_error}");

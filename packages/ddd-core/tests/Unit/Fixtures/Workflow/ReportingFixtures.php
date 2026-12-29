@@ -203,6 +203,9 @@ trait ReportingSteps {
   /** @var list<string> item keys whose notice fails, and phase bodies ('ask', 'resend') that fail */
   public array $failing = [];
 
+  /** The item key whose notice throws. */
+  public ?string $throwing = null;
+
   /** Every chunk stops after one item, as when the time limit is reached. */
   public bool $out_of_time = false;
 
@@ -258,6 +261,9 @@ trait ReportingSteps {
 
   private function send_notice(NoticeConfig $config, WorkItem $item): BehaviourExecutionResult {
     $this->journal->add('notice:' . $item->item_key . ':' . ($item->payload['seed'] ?? 'none'));
+    if ($item->item_key === $this->throwing) {
+      throw new \DomainException('the mail server is gone');
+    }
     return in_array($item->item_key, $this->failing, true)
       ? $this->done($config, $item, BehaviourExecutionStatus::failed, false)
       : $this->done($config, $item, BehaviourExecutionStatus::completed);

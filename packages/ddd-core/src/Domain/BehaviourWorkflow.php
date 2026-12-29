@@ -17,7 +17,7 @@ use TangibleDDD\Domain\ValueObjects\Behaviours\ISagaBehaviour;
  * Framework-generic:
  * - "ref_id/ref_type" point to the thing this workflow is about (request/order/user/etc.)
  * - behaviour configs are polymorphic BaseBehaviourConfig objects
- * - results record execution history
+ * - results hold the latest result of each behaviour
  * - meta is an arbitrary app-owned bag (e.g. attempt_id)
  */
 final class BehaviourWorkflow extends Aggregate {
@@ -71,7 +71,24 @@ final class BehaviourWorkflow extends Aggregate {
   }
 
   /**
-   * Advance the workflow cursor after a behaviour result.
+   * advance() that also chains the behaviour's earlier results into
+   * $result->history, and hands the chained result back.
+   *
+   * For a consumer that drives a run itself and reads the chain, as
+   * tangible-cred 0.7.0 to 0.7.9 does to find the items it has left. Without
+   * the chain it would run them all again, for ever.
+   *
+   * @deprecated 0.9.7: WorkflowHandler uses advance(); what a run did is in the audit
+   * @throws WorkflowException
+   */
+  public function maybe_advance(BehaviourExecutionResult &$result): bool {
+    $this->assert_not_complete();
+    $result = $this->get_current_result()?->follow_up($result) ?? $result;
+    return $this->advance($result);
+  }
+
+  /**
+   * Take a result as the behaviour's latest and advance the cursor.
    *
    * Returns whether the workflow is complete after advancing.
    *
@@ -82,12 +99,8 @@ final class BehaviourWorkflow extends Aggregate {
    *
    * @throws WorkflowException
    */
-  public function maybe_advance(BehaviourExecutionResult &$result): bool {
+  public function advance(BehaviourExecutionResult $result): bool {
     $this->assert_not_complete();
-
-    if (null !== ($current_result = $this->get_current_result())) {
-      $result = $current_result->follow_up($result);
-    }
     $this->behaviour_results[$this->current_idx] = $result;
 
     // Do not advance on failure (runner decides reschedule/retry)

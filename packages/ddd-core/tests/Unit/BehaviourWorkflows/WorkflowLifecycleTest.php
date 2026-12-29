@@ -6,6 +6,7 @@ namespace TangibleDDD\Core\Tests\Unit\BehaviourWorkflows;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use TangibleDDD\Application\BehaviourWorkflows\Honours;
 use TangibleDDD\Application\Commands\ICommand;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\AttributedReporting;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\CorrectionConfig;
@@ -15,16 +16,34 @@ use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\Journal;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\JournaledItems;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\JournaledRuns;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\NoticeConfig;
+use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ReportingVocabulary;
 use TangibleDDD\Core\Tests\Unit\Fixtures\Workflow\ResendConfig;
 use TangibleDDD\Domain\BehaviourWorkflow;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BaseBehaviourConfig;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionResult;
 use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionStatus;
+use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItem;
 use TangibleDDD\Domain\ValueObjects\Behaviours\WorkItemStatus;
 use TangibleDDD\Runtime\HostDefaults;
 
 require_once dirname(__DIR__) . '/Fixtures/Workflow/WorkflowFixtures.php';
 require_once dirname(__DIR__) . '/Fixtures/Workflow/ReportingFixtures.php';
+
+/** Overrides the retry rule with what it was in 0.9.5. */
+#[Honours(ReportingVocabulary::class)]
+final class HistoryCountingReporting extends AttributedReporting {
+  protected function needs_rescheduling(BehaviourExecutionResult $result): bool {
+    return $result->status === BehaviourExecutionStatus::failed && static::$max_retries > $result->get_count_retries();
+  }
+}
+
+/** Overrides how an outcome reaches the item, without calling the parent. */
+#[Honours(ReportingVocabulary::class)]
+final class NotCountingReporting extends AttributedReporting {
+  protected function apply_result_to_item(WorkItem $item, BehaviourExecutionResult $result): void {
+    $item->status = $this->status_from_result($result);
+  }
+}
 
 /**
  * The run lifecycle seen from outside: which effects, saves and schedules
@@ -137,7 +156,89 @@ final class WorkflowLifecycleTest extends TestCase {
     );
     $done = $this->runs->get_by_id(1);
     self::assertTrue($done->is_complete());
-    self::assertSame([4, 3, 2, 2, 1], self::phases($done->get_behaviour_results()[0]), 'newest first');
+    $latest = $done->get_behaviour_results()[0];
+    self::assertSame([4, BehaviourExecutionStatus::completed], [$latest->phase, $latest->status]);
+    self::assertSame([[], [], []], [$latest->history, $latest->batch_success, $latest->batch_error], 'a run keeps the latest result of a behaviour, not how it got there');
+  }
+
+  /** A row written by 0.9.6 or older still carries its history; it goes with the next result. */
+  #[DataProvider('handlers')]
+  public function test_a_stored_history_is_dropped_when_the_run_goes_on(string $handler): void {
+    $config = new CorrectionConfig();
+    $older = BehaviourExecutionResult::builder_batched($config, 1)(true, 'asked', BehaviourExecutionStatus::completed, ['42']);
+    $reporting = $this->fresh($handler);
+    $reporting->answer = [self::run_of([$config], [$older->follow_up(self::waiting($config, 2))], 3)];
+
+    $reporting->handle(self::command());
+
+    self::assertSame(['resend:phase3:after-phase2-waiting', 'tell'], $this->journal->only('ask', 'resend', 'tell'));
+    self::assertSame([], $this->runs->get_by_id(1)->get_behaviour_results()[0]->history);
+  }
+
+  /** An item released again and again, because what it waits for has not happened, has not failed yet. */
+  #[DataProvider('handlers')]
+  public function test_an_item_that_keeps_waiting_uses_up_no_try(string $handler): void {
+    $this->start($handler, [new CorrectionConfig()]);
+    for ($i = 0; $i < 4; $i++) {
+      $run = $this->runs->get_by_id(1);
+      $item = $this->items->get_for_step(1, 0, 2)[0];
+      self::assertSame([2, WorkItemStatus::waiting, 0], [$run->get_current_phase(), $item->status, $item->attempts]);
+      $this->runs->rows[1] = serialize(new BehaviourWorkflow(1, 7, 'request', [new CorrectionConfig()], [], 0, 2)); // as if it had never been asked
+      $this->fresh($handler)->wake(1);
+    }
+  }
+
+  /** 0.9.5 gave a run up after one real try per item, so its items look as if they had some left. */
+  #[DataProvider('handlers')]
+  public function test_a_run_that_has_failed_is_not_tried_again_by_a_late_dispatch(string $handler): void {
+    $this->start($handler, [new NoticeConfig()], failing: ['42']);
+    $run = $this->runs->get_by_id(1);
+    $run->fail();
+    $this->runs->save($run);
+    $item = $this->items->get_for_step(1, 0, 1)[0];
+    $item->status = WorkItemStatus::failed;
+    $this->items->save($item);
+    $this->journal->lines = [];
+
+    $this->deliver($handler, 1);
+
+    self::assertSame([], $this->journal->only('notice', 'schedule'));
+    self::assertSame([WorkItemStatus::failed, 1], [$this->items->get_for_step(1, 0, 1)[0]->status, $this->items->get_for_step(1, 0, 1)[0]->attempts]);
+  }
+
+  /** @return iterable<string, array{class-string}> */
+  public static function handlers_with_retry_rules_of_their_own(): iterable {
+    yield 'counts in the history, as 0.9.5 did' => [HistoryCountingReporting::class];
+    yield 'marks items itself and counts nothing' => [NotCountingReporting::class];
+  }
+
+  /** Whatever a subclass overrides, an item that keeps failing must not be repeated for ever. */
+  #[DataProvider('handlers_with_retry_rules_of_their_own')]
+  public function test_a_handler_with_retry_rules_of_its_own_still_ends(string $handler): void {
+    $this->start($handler, [new NoticeConfig()], failing: ['42']);
+    for ($i = 0; $i < 10 && $this->runs->get_by_id(1)->is_active(); $i++) {
+      $this->deliver($handler, 1, failing: ['42']);
+    }
+
+    self::assertCount(3, $this->journal->only('notice'));
+    self::assertCount(2, $this->journal->only('schedule'), 'and nothing is scheduled that has nothing to do');
+    self::assertTrue($this->runs->get_by_id(1)->is_failed());
+  }
+
+  /** The tries are counted on the item itself, so they hold whatever the run's row says. */
+  #[DataProvider('handlers')]
+  public function test_the_tries_of_an_item_are_counted_on_the_item(string $handler): void {
+    $this->start($handler, [new NoticeConfig(['a', 'b'])], failing: ['a', 'b']);
+    $item = $this->items->get_for_step(1, 0, 1)[0];
+    $item->attempts = 2;
+    $this->items->save($item);
+
+    $this->deliver($handler, 1, failing: ['a', 'b']);
+    self::assertTrue($this->runs->get_by_id(1)->is_active(), 'b has a try left');
+    $this->deliver($handler, 1, failing: ['a', 'b']);
+
+    self::assertSame(['notice:a:a', 'notice:b:b', 'notice:a:a', 'notice:b:b', 'notice:b:b'], $this->journal->only('notice'));
+    self::assertTrue($this->runs->get_by_id(1)->is_failed());
   }
 
   /**
@@ -339,10 +440,5 @@ final class WorkflowLifecycleTest extends TestCase {
 
   private static function waiting(BaseBehaviourConfig $config, int $phase): BehaviourExecutionResult {
     return BehaviourExecutionResult::builder($config, $phase)(true, 'waiting', BehaviourExecutionStatus::waiting);
-  }
-
-  /** @return list<int> */
-  private static function phases(BehaviourExecutionResult $result): array {
-    return [$result->phase, ...array_map(static fn (BehaviourExecutionResult $r) => $r->phase, $result->history)];
   }
 }

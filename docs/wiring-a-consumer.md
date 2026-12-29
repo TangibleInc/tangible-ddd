@@ -319,6 +319,7 @@ consumer prefixes:
 7. `behaviour_workflow_items`
 8. `ddd_wakeups`, `ddd_delivery_ledger`, `ddd_relay_pauses` (schema version 10)
 9. `behaviour_workflow_waits`, `behaviour_workflow_wait_routes` (schema version 12)
+10. `behaviour_workflow_passes` (schema version 13; audit only)
 
 `boot()` registers migrations on `init` and `admin_init`; a separate activation
 hook is optional. When an activation or CLI path needs to migrate explicitly,

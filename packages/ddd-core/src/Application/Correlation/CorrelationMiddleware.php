@@ -3,6 +3,7 @@
 namespace TangibleDDD\Application\Correlation;
 
 use League\Tactician\Middleware;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowPasses;
 use TangibleDDD\Application\Events\EventsUnitOfWork;
 use TangibleDDD\Application\Events\Reactions;
 use TangibleDDD\Application\Exceptions\CommandDispatchedInsideCommand;
@@ -126,7 +127,7 @@ final class CorrelationMiddleware implements Middleware {
     } finally {
       // forget() must run even if the audit write (or building its
       // arguments) throws: a long-lived worker would otherwise retain the
-      // act's captured intents.
+      // act's captured intents and workflow passes.
       try {
         if ($audit) {
           // Names only — touches live in the touches table (the bus writes
@@ -143,10 +144,12 @@ final class CorrelationMiddleware implements Middleware {
             ], $this->events->published()),
             $error,
             IntentWindows::record($command_id),
+            WorkflowPasses::of($command_id),
           ), $enclosing->correlation_id);
         }
       } finally {
         IntentWindows::forget($command_id);
+        WorkflowPasses::forget($command_id);
       }
     }
   }

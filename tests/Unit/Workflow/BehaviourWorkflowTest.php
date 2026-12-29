@@ -208,7 +208,19 @@ class BehaviourWorkflowTest extends TestCase {
     $wf->get_current();
   }
 
-  public function test_follow_up_chains_result_history(): void {
+  public function test_advance_keeps_only_the_latest_result(): void {
+    $wf = new BehaviourWorkflow(null, 1, 'request', [new FakeStopConfig()]);
+
+    $this->assertFalse($wf->advance($this->make_result('stop', BehaviourExecutionStatus::batched)));
+    $this->assertTrue($wf->advance($this->make_result('stop', BehaviourExecutionStatus::completed)));
+
+    $this->assertCount(1, $wf->get_behaviour_results());
+    $this->assertSame(BehaviourExecutionStatus::completed, $wf->get_last_result()->status);
+    $this->assertSame([], $wf->get_last_result()->history);
+  }
+
+  /** tangible-cred 0.7.0 to 0.7.9 drives the run itself and finds the items it has left in this chain. */
+  public function test_maybe_advance_still_chains_the_results(): void {
     $wf = new BehaviourWorkflow(null, 1, 'request', [new FakeStopConfig()]);
 
     // First attempt (batched)

@@ -68,6 +68,29 @@ final class TraceFragmentReaderTest extends TestCase
         self::assertSame(['corr'], $db->prepared[4]['args']);
     }
 
+    public function test_a_workflow_comes_with_its_items_and_its_recorded_passes(): void
+    {
+        $db = new ScriptedDatabase();
+        $db->resultSets = [
+            [], [], [],
+            [['id' => '7', 'behaviour_configs' => '[]'], ['id' => '8', 'behaviour_configs' => '[]']],
+            [],
+            [['workflow_id' => '8', 'behaviour_idx' => '0', 'phase' => '1', 'item_key' => 'a', 'status' => 'done', 'attempts' => '1']],
+            [['workflow_id' => '8', 'command_id' => 'cmd-1', 'steps' => '[{"behaviour_idx":0,"phase":1,"status":"completed","items":{"a":"done"}}]']],
+        ];
+        $consumer = new ConsumerDefinition('lms', 'Learning', static fn (): FakeDDDConfig => new FakeDDDConfig());
+
+        [$first, $second] = (new TraceFragmentReader($consumer, $db))->read('corr')['workflows'];
+
+        self::assertSame([[], []], [$first['items'], $first['passes']]);
+        self::assertSame('a', $second['items'][0]['item_key']);
+        self::assertSame(
+            [['command_id' => 'cmd-1', 'steps' => [['behaviour_idx' => 0, 'phase' => 1, 'status' => 'completed', 'items' => ['a' => 'done']]]]],
+            $second['passes'],
+        );
+        self::assertSame([7, 8], end($db->prepared)['args']);
+    }
+
     public function test_it_reports_and_skips_a_missing_consumer_table(): void
     {
         $db = new ScriptedDatabase();

@@ -112,6 +112,7 @@ final class WorkflowQuery
             }
             $waitByWorkflow = $this->waitsOf($ids, $placeholders);
         }
+        $passesByWorkflow = (new WorkflowPassReader($this->config, $this->db))->of($ids);
 
         foreach ($rows as &$row) {
             foreach (['behaviour_configs', 'behaviour_results', 'meta'] as $column) {
@@ -130,19 +131,10 @@ final class WorkflowQuery
             $row['items'] = $itemsByWorkflow[$row['id']] ?? [];
             $row['forks'] = $forksByWorkflow[$row['id']] ?? [];
             $row['wait'] = $waitByWorkflow[$row['id']] ?? null;
-            // The loom, correlation-less: no command windows here, so brackets
-            // come back unbound — renumber them by time as EXECUTIONS (the
-            // trace view owns real pass binding).
-            $loom = (new LoomPresenter())->present([
+            $row['loom'] = (new LoomPresenter())->present([
                 'behaviour_configs' => $row['behaviour_configs'] ?? [],
-                'behaviour_results' => $row['behaviour_results'] ?? [],
                 'items' => $row['items'],
-            ], []);
-            foreach ($loom['brackets'] as $ordinal => &$bracket) {
-                $bracket['pass'] = $ordinal + 1;
-            }
-            unset($bracket);
-            $row['loom'] = $loom;
+            ], $passesByWorkflow[$row['id']] ?? []);
         }
         unset($row);
 

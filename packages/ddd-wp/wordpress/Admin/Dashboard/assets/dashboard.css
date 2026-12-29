@@ -448,7 +448,6 @@ body.tddd-fullbleed #wpbody-content > .notice,body.tddd-fullbleed #wpbody-conten
 .tddd-root .loom-bracket{position:absolute;top:0;height:7px;border:2px solid var(--owner-accent,var(--accent));border-top:none;border-radius:0 0 4px 4px}
 .tddd-root .loom-bracket b{position:absolute;left:50%;transform:translateX(-50%);top:7px;font:700 .58rem/1.5 var(--fm);color:var(--owner-accent,var(--accent));white-space:nowrap}
 .tddd-root .loom-bracket.err{border-color:var(--crit)}.tddd-root .loom-bracket.err b{color:var(--crit)}
-.tddd-root .loom-bracket.unbound{border-style:dashed;opacity:.6}
 .tddd-root .loom-bracket[data-cmd]{cursor:pointer}
 /* tier 2/3: dense strips + pass ruler */
 .tddd-root .loom-dense .loom-striprow{display:flex;align-items:center;gap:10px;padding:3px 0}
