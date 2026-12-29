@@ -2,6 +2,17 @@
 
 All notable changes to `tangible/ddd` and the packages split out of it. One version line covers every package.
 
+## 0.9.6 (2026-12-29)
+
+- **A phase of a saga can wait for an event or a time** ([ADR 0027](docs/adr/0027-a-waiting-phase-is-asked-again.md), [0028](docs/adr/0028-what-a-sagas-wait-is-limited-to.md), [0029](docs/adr/0029-the-wake-of-a-wait-is-a-continue-intent.md), [guide](docs/declared-behaviours.md#wait-in-a-saga), #110). A phase in `Saga::wait()` answers whether its wait is over. The framework stores the wait, parks the run, and asks the phase again when an event arrives or a time comes; an event never releases the run by itself. The handler implements `IWakesByCommand` and names its events with `#[Awaits]`. WordPress and Symfony store waits; the plain PHP host refuses them. The dashboard shows a parked run as waiting, and for what.
+- **A behaviour can answer with the short `Result`**: `completed()`, `skipped()`, `failed()` or `cancelled()`. `BehaviourExecutionResult` keeps working.
+- **Behaviour change: a retried workflow step runs its failed items again** (#108). Up to 0.9.5 a step whose items had all failed was rescheduled but found nothing to run, so each item got a single try. An item now runs up to `$max_retries` times in one phase, 3 by default and counting the first. A handler that cannot repeat an item safely declares `public static int $max_retries = 0;`.
+- **Behaviour change on WordPress: a request that publishes a fact starts Action Scheduler's queue at its end** ([ADR 0026](docs/adr/0026-a-request-that-publishes-starts-the-queue.md), #93), so the fact does not wait for the next visitor. Skipped under WP-CLI and where `DISABLE_WP_CRON` is set.
+- **`IAwaitKeyed` moves to `TangibleDDD\Domain\Events`**, so an event can report its await key without the application layer. `TangibleDDD\Application\Process\IAwaitKeyed` keeps its name and extends it.
+- **Scheduling wakeups on WordPress no longer deadlocks** when two transactions each schedule a new one at the same time. Long processes were affected too.
+- **Schema version 12** adds `behaviour_workflow_waits` and `behaviour_workflow_wait_routes` on WordPress, through the usual migration. On Symfony, add `012_workflow_waits.sql` to the host's migrations before deploying.
+- **The loader entry is `loader/tangible-ddd-0_9_6.php`**, and the registration functions are `tangible_ddd_register_0_9_6` and `tangible_ddd_initialize_0_9_6`.
+
 ## 0.9.5 (2026-12-28)
 
 - **A workflow handler can declare the behaviours it executes** ([ADR 0024](docs/adr/0024-a-handler-declares-the-behaviours-it-executes.md), [guide](docs/declared-behaviours.md), #104). Extend the new `AttributedWorkflowHandler`, name a vocabulary with `#[Honours]`, and give each config class a `#[Behaviour]` method; a multi-phase behaviour returns `Saga::sequence(...)`. `BehaviourContract::compile()` checks the declaration without building the handler, for boot and for a consumer test. What a run still has to do is checked before its next save, schedule or effect, and a run the handler cannot honour stays as it was stored. Existing handlers keep working as they are.

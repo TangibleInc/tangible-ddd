@@ -44,7 +44,7 @@ final class ReportingHandler extends AttributedWorkflowHandler {
   optionally the `WorkItem`, then optionally the nullable previous result.
 - A config that implements `ISagaBehaviour` returns a `Saga` with exactly
   `no_phases()` closures; any other returns a `BehaviourExecutionResult` or a
-  `Result` (after 0.9.5).
+  `Result` (from 0.9.6).
 - `Result` is the short form: `completed()`, `skipped($reason)`,
   `failed($reason)` or `cancelled($reason)`. The framework fills in the
   config, the phase and the time. A phase of a saga may answer either way too.
@@ -115,7 +115,7 @@ so only a fork gave an item a second try.
 
 ## Wait in a saga
 
-After 0.9.5. WordPress needs schema version 12, Symfony its script `012`; the
+From 0.9.6. WordPress needs schema version 12, Symfony its script `012`; the
 plain PHP host has no waits and refuses them. The decision and its limits are
 in ADR 0027 and ADR 0028 in the source checkout.
 

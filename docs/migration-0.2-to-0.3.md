@@ -893,3 +893,37 @@ arrives on the next request, through the existing migration trigger.
   upgrade custom repositories before enabling new plans.
 - Follow the [rollout and rollback procedure](declared-behaviours.md#storage-and-rollback).
   Old workers may silently execute a different sequence.
+
+## 0.9.6 (saga waits, workflow retries — schema v12)
+
+- **Schema v12** adds `behaviour_workflow_waits` and
+  `behaviour_workflow_wait_routes`. On WordPress it arrives on the next
+  request, through the existing migration trigger. On Symfony, add
+  `012_workflow_waits.sql` to the host's migrations before deploying.
+- **Failed items really run again.** Up to 0.9.5 a rescheduled step found no
+  work, so an item got a single try. Now it runs up to `$max_retries` times in
+  one phase (3, counting the first). Consumer action: check every
+  `WorkflowHandler` subclass whose items send mail or call another system. One
+  that cannot repeat an item safely declares
+  `public static int $max_retries = 0;`, or answers `skipped` for that
+  failure ([when an item fails](declared-behaviours.md#when-an-item-fails)).
+  Because the loader runs the newest copy process-wide, this reaches every
+  co-hosted consumer.
+- **A WordPress request that publishes a fact starts Action Scheduler's queue
+  at its end** ([ADR 0026](adr/0026-a-request-that-publishes-starts-the-queue.md)).
+  No action. A site with a system cron that has not set `DISABLE_WP_CRON` gets
+  the extra loopback too.
+- **`Saga::wait()`** is new and opt-in. To adopt it, follow
+  [wiring](wiring-a-consumer.md#workflows-that-wait). As with any new class,
+  release a consumer that uses it only to boxes that have this framework
+  version: one that falls back to 0.9.5 fails to load the handler, and its
+  waiting runs stay parked until 0.9.6 is back
+  ([rollback](runbooks/rollback.md)).
+- A consumer that parks runs itself, by answering `waiting` and releasing the
+  work item, keeps working. Such a run has no stored wait, so once it is
+  released its phase completes without being asked.
+- **`WorkflowHandler` gains the methods** `use_waits()`, `waiting_phase_of()`,
+  `assert_can_park()` and `ask_or_park()`. Rename a subclass method that has
+  one of these names before this version is on the box.
+- **`Application\Process\IAwaitKeyed`** still works. Use
+  `Domain\Events\IAwaitKeyed` in new events.
