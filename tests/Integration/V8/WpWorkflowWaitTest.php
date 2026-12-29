@@ -366,6 +366,43 @@ final class WpWorkflowWaitTest extends V8TestCase {
     self::assertNull($page->list([])['rows'][0]['wait']);
   }
 
+  public function test_the_workflow_page_shows_which_command_did_what_to_a_run_that_waited(): void {
+    $this->installed();
+    $id = WaitingWorkflow::begin();
+    $this->fire_due();
+    WaitingWorkflow::$answered = true;
+    $this->arrives(7, 'aaaaaaaa-0000-4000-8000-000000000001');
+    $this->fire_due();
+
+    $passes = (new WorkflowQuery($this->config, new WpDatabase($this->wpdb)))->list([])['rows'][0]['loom']['brackets'];
+
+    self::assertCount(3, $passes, 'it started, looked once, and went on with the event');
+    self::assertSame(
+      array_column($this->rows("SELECT command_id FROM `{$this->table('command_audit')}` ORDER BY id"), 'command_id'),
+      array_column($passes, 'command_id'),
+    );
+    self::assertSame([[0, 1], [1, 1], [1, 2]], array_map(static fn (array $p) => [$p['from']['cell'], $p['to']['cell']], $passes), 'the phases each one worked on');
+    self::assertSame([true, true, false], array_column($passes, 'waiting'));
+    $stored = json_decode((string) $this->wpdb->get_var("SELECT behaviour_results FROM `{$this->table('behaviour_workflows')}` WHERE id = $id"), true);
+    self::assertSame([3, []], [$stored[0]['phase'], $stored[0]['history']]);
+  }
+
+  /** Audit only: a consumer that has not migrated yet runs as before, with its passes unrecorded. */
+  public function test_a_run_does_not_need_the_table_its_passes_go_to(): void {
+    $this->installed();
+    $this->wpdb->query("DROP TABLE `{$this->table('behaviour_workflow_passes')}`");
+    update_option(ddd_schema_version_key($this->config), 12, false);
+    $id = WaitingWorkflow::begin();
+    self::assertSame('', $this->wpdb->last_error);
+
+    ddd_maybe_migrate($this->config);
+    WaitingWorkflow::$answered = true;
+    $this->fire_due();
+
+    self::assertTrue(WaitingWorkflow::stored($id)->is_complete());
+    self::assertCount(1, $this->rows("SELECT id FROM `{$this->table('behaviour_workflow_passes')}`"), 'from here on');
+  }
+
   /** wpdb reports a failed write only by its return value, which the workflow repositories ignore. */
   public function test_a_run_that_mysql_did_not_store_takes_its_wait_back_with_it(): void {
     $this->installed();

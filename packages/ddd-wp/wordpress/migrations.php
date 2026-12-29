@@ -48,13 +48,15 @@ use TangibleDDD\Infra\IDDDConfig;
  *       resume carries (AW2, ICarriesFacts)
  *  - 12: behaviour_workflow_waits and behaviour_workflow_wait_routes, what a
  *       parked workflow run waits for (additive only)
+ *  - 13: behaviour_workflow_passes, what each audited command did to a
+ *       workflow run (additive only)
  *
  * Durable contracts were developed as v8/v9, renumbered to v9/v10 when 0.6.13
  * shipped its own v8, and to v10/v11 when 0.6.16 shipped its own v9: a 0.6.16
  * site stores 9 and skips every entry up to 9, so the durable-contracts
  * backfills must sit above it.
  */
-const DDD_SCHEMA_VERSION = 12;
+const DDD_SCHEMA_VERSION = 13;
 
 /**
  * Fired by ddd_maybe_migrate() right after it installed (or healed) a
@@ -242,6 +244,19 @@ function ddd_explicit_migrations(): array {
         if( !table_reachable($config->table($name)) ) {
           throw new \RuntimeException("table {$config->table($name)} was not created");
         }
+      }
+    },
+
+    // v13 — one new table, audit only. An older winner neither reads nor
+    // writes it.
+    13 => static function (IDDDConfig $config): void {
+      if( !function_exists('dbDelta') ) {
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+      }
+      install_behaviour_workflow_passes_table($config);
+      $table = $config->table('behaviour_workflow_passes');
+      if( !table_reachable($table) ) {
+        throw new \RuntimeException("table $table was not created");
       }
     },
   ];

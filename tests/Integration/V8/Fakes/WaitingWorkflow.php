@@ -14,7 +14,9 @@ use TangibleDDD\Application\BehaviourWorkflows\Saga;
 use TangibleDDD\Application\BehaviourWorkflows\WaitLimit;
 use TangibleDDD\Application\BehaviourWorkflows\WorkflowWake;
 use TangibleDDD\Application\Commands\ICommand;
+use TangibleDDD\Application\Correlation\CorrelationMiddleware;
 use TangibleDDD\Application\Events\EventsUnitOfWork;
+use TangibleDDD\Application\Logging\Redactor;
 use TangibleDDD\Application\Process\AwaitEvent;
 use TangibleDDD\Application\Process\Awaits;
 use TangibleDDD\Domain\BehaviourWorkflow;
@@ -44,8 +46,10 @@ final class ContinueWaiting implements ICommand, ICarriesWorkflowWake {
 
   public function workflow_wake(): ?WorkflowWake { return $this->wake; }
 
+  /** The bus of a consumer, reduced to the bracket that audits the command. */
   public function send(): mixed {
-    return (WaitingWorkflow::on_wordpress())->handle($this);
+    return (new CorrelationMiddleware(WaitingWorkflow::config(), new EventsUnitOfWork(), new Redactor()))
+      ->execute($this, fn () => WaitingWorkflow::on_wordpress()->handle($this));
   }
 }
 
@@ -67,8 +71,12 @@ final class WaitingWorkflow extends AttributedWorkflowHandler implements IWakesB
     self::$asking_breaks = null;
   }
 
+  public static function config(): DDDConfig {
+    return new DDDConfig('ddd8it', __NAMESPACE__, '8.0-test');
+  }
+
   public static function on_wordpress(): self {
-    $config = new DDDConfig('ddd8it', __NAMESPACE__, '8.0-test');
+    $config = self::config();
     return new self(new BehaviourWorkflowRepository(new EventsUnitOfWork(), $config), new WorkItemRepository($config), $config);
   }
 

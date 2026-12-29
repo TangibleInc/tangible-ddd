@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace TangibleDDD\Tests\Unit\WordPress\Adapter;
 
 use PHPUnit\Framework\TestCase;
+use TangibleDDD\Application\BehaviourWorkflows\WorkflowPasses;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Application\Correlation\CorrelationMiddleware;
 use TangibleDDD\Application\Correlation\TraceContext;
 use TangibleDDD\Application\Events\EventsUnitOfWork;
 use TangibleDDD\Application\Logging\Redactor;
+use TangibleDDD\Domain\ValueObjects\Behaviours\BehaviourExecutionStatus;
 use TangibleDDD\Infra\DDDConfig;
 use TangibleDDD\Runtime\Audit\ActorKind;
 use TangibleDDD\Tests\Fakes\FakeSchema;
@@ -94,6 +96,37 @@ final class WpAuditAdaptersTest extends TestCase {
     self::assertSame('wp_auditwp1_command_audit', $utable);
     self::assertSame('success', $update['status']);
     self::assertSame(['command_id' => $row['command_id']], $where);
+  }
+
+  public function test_each_workflow_pass_of_a_command_is_a_row_of_its_own(): void {
+    $GLOBALS['wpdb'] = $db = $this->wpdb(true, 'auditwp3');
+
+    $this->bracket('auditwp3')->execute(new \stdClass(), static function (): void {
+      WorkflowPasses::add(12, 0, 1, BehaviourExecutionStatus::completed, ['0' => 'done', '1' => 'skipped']);
+      WorkflowPasses::add(12, 0, 2, BehaviourExecutionStatus::waiting, []);
+      WorkflowPasses::add(13, 0, 1, BehaviourExecutionStatus::failed, ['x' => 'failed']);
+    });
+
+    [$audit, $first, $second] = $db->inserts;
+    self::assertSame(['wp_auditwp3_behaviour_workflow_passes', 'wp_auditwp3_behaviour_workflow_passes'], [$first[0], $second[0]]);
+    self::assertSame([12, 13], [$first[1]['workflow_id'], $second[1]['workflow_id']]);
+    self::assertSame([$audit[1]['command_id'], $audit[1]['command_id']], [$first[1]['command_id'], $second[1]['command_id']]);
+    self::assertSame(
+      '[{"behaviour_idx":0,"phase":1,"status":"completed","items":{"0":"done","1":"skipped"}},{"behaviour_idx":0,"phase":2,"status":"waiting","items":{}}]',
+      $first[1]['steps'],
+      'items stay an object, whatever their keys look like',
+    );
+  }
+
+  /** The gate is per consumer: one that has not migrated yet still finalises its audit rows. */
+  public function test_passes_are_not_written_before_their_table_exists(): void {
+    $GLOBALS['wpdb'] = $db = $this->wpdb(true, 'auditwp4');
+    FakeSchema::install(new DDDConfig(prefix: 'auditwp4', namespace_root: 'Acme\\Audit', version: '3.4.5'), 12);
+
+    $this->bracket('auditwp4')->execute(new \stdClass(), static fn () => WorkflowPasses::add(12, 0, 1, BehaviourExecutionStatus::completed, ['a' => 'done']));
+
+    self::assertSame(['wp_auditwp4_command_audit'], array_column($db->inserts, 0));
+    self::assertSame('success', $db->updates[0][1]['status']);
   }
 
   public function test_without_the_audit_table_nothing_is_written_and_the_guard_still_holds(): void {

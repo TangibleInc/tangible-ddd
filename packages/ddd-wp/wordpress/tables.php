@@ -24,6 +24,7 @@ function install_tables(IDDDConfig $config): void {
   install_behaviour_workflow_meta_table($config);
   install_behaviour_workflow_item_tables($config);
   install_behaviour_workflow_wait_tables($config);
+  install_behaviour_workflow_passes_table($config);
   install_wakeups_table($config);
   install_delivery_ledger_table($config);
 }
@@ -499,6 +500,34 @@ function install_behaviour_workflow_wait_tables(IDDDConfig $config): void {
     event_class VARCHAR(255) NOT NULL,
     await_key VARCHAR(255) NOT NULL DEFAULT '',
     KEY idx_route (route_key)
+  ) $charset");
+}
+
+/**
+ * Install the workflow passes (schema v13): what each audited command did to
+ * each run, a Runtime\Audit\WorkflowPass per row. Part of the audit, written
+ * when the command ends; nothing but the dashboard reads it.
+ *
+ * command_id is not unique here: a redelivered command keeps its id and makes
+ * a pass of its own. steps is text, because a JSON column would sort the item
+ * keys and lose the order they ran in.
+ */
+function install_behaviour_workflow_passes_table(IDDDConfig $config): void {
+  global $wpdb;
+
+  $table = $config->table('behaviour_workflow_passes');
+  $charset = $wpdb->get_charset_collate();
+
+  dbDelta("CREATE TABLE $table (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    PRIMARY KEY  (id),
+    workflow_id BIGINT UNSIGNED NOT NULL,
+    command_id CHAR(32) NOT NULL,
+    steps LONGTEXT NOT NULL,
+    recorded_at DATETIME NOT NULL,
+    blog_id BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    KEY idx_workflow (workflow_id,id),
+    KEY idx_command (command_id)
   ) $charset");
 }
 

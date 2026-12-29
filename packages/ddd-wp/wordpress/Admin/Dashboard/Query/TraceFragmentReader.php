@@ -87,6 +87,13 @@ final class TraceFragmentReader
         }
 
         $this->attach_work_items($fragment, $config);
+        $passes = (new WorkflowPassReader($config, $this->db))->of(
+            array_map(static fn (array $row): int => (int) $row['id'], $fragment['workflows']),
+        );
+        foreach ($fragment['workflows'] as &$workflow) {
+            $workflow['passes'] = $passes[(int) $workflow['id']] ?? [];
+        }
+        unset($workflow);
 
         return $fragment;
     }

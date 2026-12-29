@@ -177,10 +177,8 @@ final class OperationalQueriesTest extends TestCase
         self::assertSame(['legacy' => 'json'], $page['rows'][1]['meta']);
     }
 
-    public function test_workflow_list_carries_a_loom_with_execution_ordinal_brackets(): void
+    public function test_workflow_list_carries_a_loom_with_the_recorded_passes(): void
     {
-        // The workflows screen has no correlation context, so brackets can't
-        // bind to command windows — executions still number ordinally by time.
         $db = new ScriptedDatabase();
         $db->values = [1];
         $db->columns = [['id', 'ref_id', 'ref_type', 'root_workflow_id', 'behaviour_configs', 'behaviour_results', 'current_idx', 'current_phase', 'is_complete', 'is_failed', 'correlation_id', 'meta', 'created_at', 'updated_at']];
@@ -188,8 +186,7 @@ final class OperationalQueriesTest extends TestCase
             [[
                 'id' => '9', 'ref_id' => '3', 'ref_type' => 'request', 'root_workflow_id' => null,
                 'behaviour_configs' => '[{"type":"validate","batch":["a","b"]}]',
-                'behaviour_results' => '[{"type":"validate","status":"completed","timestamp":"2026-07-25T10:00:20+00:00","batch_success":["b"],"batch_error":[],"history":[' .
-                    '{"type":"validate","status":"batched","timestamp":"2026-07-25T10:00:05+00:00","batch_success":["a"],"batch_error":[],"history":[]}]}]',
+                'behaviour_results' => '[]',
                 'current_idx' => '0', 'current_phase' => '1', 'is_complete' => '1', 'is_failed' => '0',
                 'correlation_id' => 'corr-x', 'meta' => null, 'created_at' => 'now', 'updated_at' => 'now',
             ]],
@@ -197,17 +194,37 @@ final class OperationalQueriesTest extends TestCase
              [ 'workflow_id' => '9', 'behaviour_idx' => '0', 'phase' => '1', 'item_key' => 'b', 'status' => 'done', 'attempts' => '1']],
             [], // forks
             [], // meta side table
+            [], // waits
+            [
+                ['workflow_id' => '9', 'command_id' => 'cmd-1', 'steps' => '[{"behaviour_idx":0,"phase":1,"status":"batched","items":{"a":"done"}}]'],
+                ['workflow_id' => '9', 'command_id' => 'cmd-2', 'steps' => '[{"behaviour_idx":0,"phase":1,"status":"completed","items":{"b":"done"}}]'],
+                ['workflow_id' => '9', 'command_id' => 'cmd-3', 'steps' => 'cut off by hand'],
+            ],
         ];
 
         $page = (new WorkflowQuery(new FakeDDDConfig(), $db))->list([]);
         $row = $page['rows'][0];
 
         self::assertSame('corr-x', $row['correlation_id']);
-        $loom = $row['loom'];
-        self::assertSame([1, 2], array_column($loom['brackets'], 'pass'), 'executions numbered by time, oldest first');
-        self::assertSame(['a'], $loom['brackets'][0]['keys']);
-        self::assertSame(['b'], $loom['brackets'][1]['keys']);
-        self::assertNull($loom['brackets'][0]['command_id']);
+        self::assertSame(
+            [[1, 'cmd-1', ['a']], [2, 'cmd-2', ['b']]],
+            array_map(static fn (array $b): array => [$b['pass'], $b['command_id'], $b['keys']], $row['loom']['brackets']),
+        );
+        self::assertStringContainsString('FROM `wp_test_behaviour_workflow_passes` WHERE workflow_id IN (%d) ORDER BY id', end($db->prepared)['sql']);
+    }
+
+    public function test_workflow_list_works_before_the_pass_table_exists(): void
+    {
+        $db = new ScriptedDatabase();
+        $db->missingTables = ['wp_test_behaviour_workflow_passes'];
+        $db->values = [1];
+        $db->columns = [['id', 'ref_id', 'ref_type', 'root_workflow_id', 'behaviour_configs', 'behaviour_results', 'current_idx', 'current_phase', 'is_complete', 'is_failed', 'created_at']];
+        $db->resultSets = [[['id' => '8', 'ref_id' => '9', 'ref_type' => 'request', 'root_workflow_id' => null, 'behaviour_configs' => '[{"type":"validate"}]', 'behaviour_results' => '[]', 'current_idx' => '0', 'current_phase' => '1', 'is_complete' => '0', 'is_failed' => '0', 'created_at' => 'now']]];
+
+        $page = (new WorkflowQuery(new FakeDDDConfig(), $db))->list([]);
+
+        self::assertSame([], $page['rows'][0]['loom']['brackets']);
+        self::assertStringNotContainsString('behaviour_workflow_passes', implode("\n", $db->queries));
     }
 
     public function test_workflow_list_says_what_a_parked_run_waits_for(): void
@@ -243,7 +260,7 @@ final class OperationalQueriesTest extends TestCase
             'the newest wait is the one the run stands in',
         );
         self::assertNull($page['rows'][2]['wait']);
-        $waits = end($db->prepared)['sql'];
+        [$waits] = array_values(array_filter(array_column($db->prepared, 'sql'), static fn (string $sql): bool => str_contains($sql, 'behaviour_workflow_waits')));
         self::assertStringNotContainsString('awaited', $waits, 'what an event has to match can be personal data');
         self::assertStringNotContainsString('await_key', $waits, 'what an event has to match can be personal data');
     }

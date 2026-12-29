@@ -306,13 +306,11 @@ final class TraceTimelinePresenterTest extends TestCase
         self::assertSame('quiz:c:grade', $subscriber['parent']);
     }
 
-    /** @return array<string, mixed> */
-    public function test_workflow_carries_a_loom_with_pass_bound_brackets(): void
+    /** Both commands start in the same second, and neither names the run in its parameters. */
+    public function test_each_command_carries_the_pass_it_was_recorded_with(): void
     {
-        $creating = $this->command('wf-p1', 'Cred\\RunRoutine', null, null, '2026-07-25 10:00:00', 24100);
-        $creating['parameters'] = '{"workflow_id":null}';
-        $continuation = $this->command('wf-p2', 'Cred\\RunRoutine', 'evt-r1', 'integration_event', '2026-07-25 10:01:00', 11300);
-        $continuation['parameters'] = '{"workflow_id":77}';
+        $creating = $this->command('wf-p1', 'Cred\\StartRoutine', null, null, '2026-07-25 10:00:00', 400);
+        $continuation = $this->command('wf-p2', 'Cred\\GoOn', 'evt-r1', 'integration_event', '2026-07-25 10:00:00', 300);
 
         $graph = (new TraceStitcher())->stitch([[
             'consumer' => ['key' => 'cred', 'label' => 'Cred', 'accent' => '#7c4de0', 'ghost' => false],
@@ -322,9 +320,11 @@ final class TraceTimelinePresenterTest extends TestCase
             'workflows' => [[
                 'id' => '77', 'ref_id' => '9', 'ref_type' => 'request', 'root_workflow_id' => null,
                 'behaviour_configs' => '[{"type":"validate","batch":["a","b"]},{"type":"submit","batch":["x"]}]',
-                'behaviour_results' => '[' .
-                    '{"type":"validate","status":"completed","timestamp":"2026-07-25T10:00:20+00:00","batch_success":["a","b"],"batch_error":[],"history":[]},' .
-                    '{"type":"submit","status":"completed","timestamp":"2026-07-25T10:01:05+00:00","batch_success":["x"],"batch_error":[],"history":[]}]',
+                'behaviour_results' => '[]',
+                'passes' => [
+                    ['command_id' => 'wf-p1', 'steps' => [['behaviour_idx' => 0, 'phase' => 1, 'status' => 'completed', 'items' => ['a' => 'done', 'b' => 'done']]]],
+                    ['command_id' => 'wf-p2', 'steps' => [['behaviour_idx' => 1, 'phase' => 1, 'status' => 'completed', 'items' => ['x' => 'done']]]],
+                ],
                 'current_idx' => '1', 'current_phase' => '1', 'is_complete' => '1', 'is_failed' => '0',
                 'created_at' => '2026-07-25 10:00:00',
                 'items' => [
@@ -342,8 +342,9 @@ final class TraceTimelinePresenterTest extends TestCase
         $this->assertSame(2, $loom['segments'][0]['done']);
         $this->assertCount(2, $loom['brackets']);
         $this->assertSame([1, 2], array_column($loom['brackets'], 'pass'));
-        $this->assertSame(['wf-p1', 'wf-p2'], array_column($loom['brackets'], 'command_id'), 'creating pass bound despite its null workflow_id');
+        $this->assertSame(['wf-p1', 'wf-p2'], array_column($loom['brackets'], 'command_id'));
         $this->assertSame(['seg' => 1, 'cell' => 0], $loom['brackets'][1]['from']);
+        $this->assertArrayNotHasKey('passes', $presented['workflows'][0], 'the loom has them');
 
         // In-row trellis: each pass command node carries its pass annotation.
         $byId = [];
@@ -355,85 +356,41 @@ final class TraceTimelinePresenterTest extends TestCase
             $byId['wf-p1']['pass'],
         );
         $this->assertSame('submit 1/1', $byId['wf-p2']['pass']['note']);
+        $this->assertSame([true, true], [$byId['wf-p1']['is_workflow'], $byId['wf-p2']['is_workflow']]);
         $this->assertArrayNotHasKey('pass', array_values(array_filter(
             $presented['nodes'],
             static fn (array $n): bool => $n['id'] === 'wf-p1',
         ))[0]['raw'] ?? [], 'annotation lives on the node, not raw');
     }
 
-    public function test_two_workflows_in_one_consumer_attribute_their_own_creating_passes(): void
+    /** A run from before 0.9.7: a command that drives it is still shown as such, but claims no pass. */
+    public function test_a_workflow_command_without_a_recorded_pass_claims_none(): void
     {
-        // Both creating passes carry workflow_id null; only the command NAME
-        // (shared with each workflow's continuations) can tell them apart.
-        $issuanceCreate = $this->command('iss-p1', 'Cred\\RunIssuance', null, null, '2026-07-25 10:00:00', 500);
-        $issuanceCreate['parameters'] = '{"workflow_id":null}';
-        $issuanceCont = $this->command('iss-p2', 'Cred\\RunIssuance', 'evt-i', 'integration_event', '2026-07-25 10:01:00', 500);
-        $issuanceCont['parameters'] = '{"workflow_id":70}';
-        $auditCreate = $this->command('aud-p1', 'Cred\\RunAudit', null, null, '2026-07-25 10:00:05', 500);
-        $auditCreate['parameters'] = '{"workflow_id":null}';
-        $auditCont = $this->command('aud-p2', 'Cred\\RunAudit', 'evt-a', 'integration_event', '2026-07-25 10:01:05', 500);
-        $auditCont['parameters'] = '{"workflow_id":71}';
-
-        $wf = static fn (int $id, string $key, string $ts): array => [
-            'id' => (string) $id, 'ref_id' => '1', 'ref_type' => 'r', 'root_workflow_id' => null,
-            'behaviour_configs' => '[{"type":"' . $key . '","batch":["a"]}]',
-            'behaviour_results' => '[{"type":"' . $key . '","status":"completed","timestamp":"' . $ts . '","batch_success":["a"],"batch_error":[],"history":[]}]',
-            'current_idx' => '0', 'current_phase' => '1', 'is_complete' => '1', 'is_failed' => '0',
-            'created_at' => '2026-07-25 10:00:00',
-            'items' => [['workflow_id' => (string) $id, 'behaviour_idx' => '0', 'phase' => '1', 'item_key' => 'a', 'status' => 'done', 'attempts' => '1']],
-        ];
+        $command = $this->command('old-1', 'Cred\\RunAudit', null, null, '2026-07-25 10:00:00', 500);
+        $command['parameters'] = '{"workflow_id":70}';
 
         $graph = (new TraceStitcher())->stitch([[
             'consumer' => ['key' => 'cred', 'label' => 'Cred', 'accent' => '#7c4de0', 'ghost' => false],
-            'commands' => [$issuanceCreate, $issuanceCont, $auditCreate, $auditCont],
-            'events' => [],
-            'processes' => [],
-            'workflows' => [
-                $wf(70, 'issue', '2026-07-25T10:00:02+00:00'),
-                $wf(71, 'audit', '2026-07-25T10:00:07+00:00'),
-            ],
-        ]]);
-
-        $presented = (new TraceTimelinePresenter())->present('corr-two', $graph);
-        $looms = [];
-        foreach ($presented['workflows'] as $workflow) {
-            $looms[$workflow['id']] = array_column($workflow['loom']['brackets'], 'command_id');
-        }
-
-        $this->assertSame(['iss-p1'], array_slice($looms[70], 0, 1), 'issuance creating pass stays with issuance');
-        $this->assertSame(['aud-p1'], array_slice($looms[71], 0, 1), 'audit creating pass stays with audit');
-    }
-
-    public function test_a_forked_workflow_never_inherits_the_parent_creating_pass(): void
-    {
-        // A fork is born inside the parent's pass — it has NO creating command.
-        // Its continuation (same command name as the parent's) must be pass 1.
-        $parentCreate = $this->command('par-p1', 'Cred\\RunAudit', null, null, '2026-07-25 10:00:00', 500);
-        $parentCreate['parameters'] = '{"workflow_id":null}';
-        $forkCont = $this->command('fork-p1', 'Cred\\RunAudit', 'evt-f', 'integration_event', '2026-07-25 10:02:00', 500);
-        $forkCont['parameters'] = '{"workflow_id":81}';
-
-        $graph = (new TraceStitcher())->stitch([[
-            'consumer' => ['key' => 'cred', 'label' => 'Cred', 'accent' => '#7c4de0', 'ghost' => false],
-            'commands' => [$parentCreate, $forkCont],
+            'commands' => [$command],
             'events' => [],
             'processes' => [],
             'workflows' => [[
-                'id' => '81', 'ref_id' => '1', 'ref_type' => 'r', 'root_workflow_id' => '80',
-                'behaviour_configs' => '[{"type":"notify","batch":["n"]}]',
-                'behaviour_results' => '[{"type":"notify","status":"completed","timestamp":"2026-07-25T10:02:02+00:00","batch_success":["n"],"batch_error":[],"history":[]}]',
-                'current_idx' => '0', 'current_phase' => '1', 'is_complete' => '1', 'is_failed' => '0',
-                'created_at' => '2026-07-25 10:00:30',
-                'items' => [['workflow_id' => '81', 'behaviour_idx' => '0', 'phase' => '1', 'item_key' => 'n', 'status' => 'done', 'attempts' => '1']],
+                'id' => '70', 'ref_id' => '1', 'ref_type' => 'r', 'root_workflow_id' => null,
+                'behaviour_configs' => '[{"type":"audit"}]',
+                'behaviour_results' => '[{"type":"audit","status":"completed","timestamp":"2026-07-25T10:00:00+00:00","batch_success":["a"],"batch_error":[],"history":[]}]',
+                'current_idx' => '1', 'current_phase' => '1', 'is_complete' => '1', 'is_failed' => '0',
+                'created_at' => '2026-07-25 10:00:00',
+                'items' => [['workflow_id' => '70', 'behaviour_idx' => '0', 'phase' => '1', 'item_key' => 'a', 'status' => 'done', 'attempts' => '1']],
+                'passes' => [],
             ]],
         ]]);
 
-        $presented = (new TraceTimelinePresenter())->present('corr-fork', $graph);
-        $brackets = $presented['workflows'][0]['loom']['brackets'];
+        $presented = (new TraceTimelinePresenter())->present('corr-old', $graph);
 
-        $this->assertCount(1, $brackets);
-        $this->assertSame(1, $brackets[0]['pass']);
-        $this->assertSame('fork-p1', $brackets[0]['command_id']);
+        $this->assertTrue($presented['nodes'][0]['is_workflow']);
+        $this->assertArrayNotHasKey('pass', $presented['nodes'][0]);
+        $this->assertSame([], $presented['workflows'][0]['loom']['brackets']);
+        $this->assertSame(1, $presented['workflows'][0]['loom']['segments'][0]['done']);
     }
 
     private function command(
