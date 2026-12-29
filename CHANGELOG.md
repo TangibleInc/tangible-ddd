@@ -2,6 +2,16 @@
 
 All notable changes to `tangible/ddd` and the packages split out of it. One version line covers every package.
 
+## 0.9.7 (2026-12-29)
+
+- **A workflow run keeps the latest result of each behaviour, not its history** ([ADR 0030](docs/adr/0030-a-run-keeps-its-latest-results-and-the-audit-its-passes.md), #113). Handlers still receive it as `$previous`. `BehaviourExecutionResult::$history` stays empty for a run that `WorkflowHandler` drives. `BehaviourWorkflow::maybe_advance()` still chains; it and the methods that read the chain are deprecated.
+- **Behaviour change: retries count the tries on the work item.** `WorkItem::$attempts` against `$max_retries`, 3 by default. An item that reports `waiting` uses no try. A run that has failed is not tried again by a late dispatch.
+- **The Loom shows which command did what to a run, and no longer infers it from timestamps.** Each command's audit record carries its workflow passes (`AuditClose::$workflow_passes`). A run from before 0.9.7, or with audit off, shows its items and no passes.
+- **On WordPress a long process can be compensated after it recorded a checkpoint and suspended** (#109). The stored checkpoint could not be read back, so the `#[Compensates]` method never ran. Stored rows need no migration.
+- **Schema version 13** adds `behaviour_workflow_passes` on WordPress, through the usual migration. It is audit only. No Symfony script.
+- **Removed:** `WorkflowHandler::$chunk_success`, `$chunk_error` and `track_item_result()`, and `BehaviourExecutionResult::get_count_phase_failures()` from 0.9.6.
+- **The loader entry is `loader/tangible-ddd-0_9_7.php`**, and the registration functions are `tangible_ddd_register_0_9_7` and `tangible_ddd_initialize_0_9_7`.
+
 ## 0.9.6 (2026-12-29)
 
 - **A phase of a saga can wait for an event or a time** ([ADR 0027](docs/adr/0027-a-waiting-phase-is-asked-again.md), [0028](docs/adr/0028-what-a-sagas-wait-is-limited-to.md), [0029](docs/adr/0029-the-wake-of-a-wait-is-a-continue-intent.md), [guide](docs/declared-behaviours.md#wait-in-a-saga), #110). A phase in `Saga::wait()` answers whether its wait is over. The framework stores the wait, parks the run, and asks the phase again when an event arrives or a time comes; an event never releases the run by itself. The handler implements `IWakesByCommand` and names its events with `#[Awaits]`. WordPress and Symfony store waits; the plain PHP host refuses them. The dashboard shows a parked run as waiting, and for what.

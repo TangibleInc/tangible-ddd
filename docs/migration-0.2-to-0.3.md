@@ -927,3 +927,26 @@ arrives on the next request, through the existing migration trigger.
   one of these names before this version is on the box.
 - **`Application\Process\IAwaitKeyed`** still works. Use
   `Domain\Events\IAwaitKeyed` in new events.
+
+## 0.9.7 (a run without its history — schema v13)
+
+- **Schema v13** adds `behaviour_workflow_passes` on WordPress, on the next
+  request. Audit only: a run works the same before it exists. Nothing cleans
+  the table up; it grows by a row per command that works on a run.
+- **The result history is no longer written.** Consumer action: search for
+  `->history`, `get_count_retries()`, `get_all_success_batch()` and the other
+  deprecated methods of `BehaviourExecutionResult`. Production code that reads
+  them for a run driven by `WorkflowHandler` finds nothing there; read the work
+  items. A test that builds a failed run from history alone, without work
+  items, has to build the items. A consumer that drives its runs itself through
+  `maybe_advance()` is not affected.
+- **Retries count `WorkItem::$attempts`.** An `apply_result_to_item()` that is
+  overridden should still call its parent. An overridden `needs_rescheduling()`
+  can end the retries earlier, but not go past `$max_retries`. An overridden
+  `execute_step()` that answers `failed` without work items gets one try.
+- **Runs that were active during the upgrade:** an item keeps the attempts it
+  has. One that was released from waiting several times under 0.9.6 has fewer
+  tries left, because 0.9.6 counted each wait. One left over from 0.9.5 gets up
+  to three real tries, because 0.9.5 counted failures without running it again.
+- **Rolling back to 0.9.6** can give a failing step up to two more tries
+  ([rollback](runbooks/rollback.md)).
