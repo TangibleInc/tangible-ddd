@@ -28,7 +28,8 @@ final class WpQueueStartV8Test extends V8TestCase {
   protected function setUp(): void {
     parent::setUp();
     $this->installV10();
-    WpQueueStarter::reset_for_tests();
+    // The harness sets DISABLE_WP_CRON; these tests are about a site without it.
+    WpQueueStarter::reset_for_tests(wp_cron_disabled: false);
     delete_option(self::LOCK_OPTION);
     // The relay hook register_outbox_hooks() adds (the base class removes
     // every ddd8it_ hook in tearDown).
@@ -89,6 +90,17 @@ final class WpQueueStartV8Test extends V8TestCase {
     self::assertCount(1, $this->loopbacks);
     $kicks = as_get_scheduled_actions(['hook' => $this->config->hook('outbox_process'), 'group' => $this->config->as_group('outbox-now'), 'status' => \ActionScheduler_Store::STATUS_PENDING], 'ids');
     self::assertCount(1, $kicks, 'the one-off relay is unique while pending');
+  }
+
+  public function test_a_site_with_disable_wp_cron_sends_no_loopback_and_adds_no_relay_action(): void {
+    self::assertTrue(defined('DISABLE_WP_CRON') && DISABLE_WP_CRON, 'the harness sets the constant');
+    WpQueueStarter::reset_for_tests();
+
+    $this->publishOverRest();
+
+    self::assertSame([], $this->loopbacks);
+    $kicks = as_get_scheduled_actions(['hook' => $this->config->hook('outbox_process'), 'group' => $this->config->as_group('outbox-now'), 'status' => \ActionScheduler_Store::STATUS_PENDING], 'ids');
+    self::assertSame([], $kicks);
   }
 
   public function test_a_request_that_publishes_nothing_sends_no_loopback(): void {

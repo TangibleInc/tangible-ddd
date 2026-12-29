@@ -37,9 +37,9 @@ use TangibleDDD\Infra\IDDDConfig;
  *    and the loopback chains while actions remain due.
  *
  * Skipped under WP-CLI, which runs the queue itself (`wp action-scheduler
- * run`, `wp ddd relay`). Not skipped when DISABLE_WP_CRON is set: a host's
- * system cron often runs only every 5 to 15 minutes, and Action Scheduler
- * does not skip its own admin loopback there either.
+ * run`, `wp ddd relay`). Skipped when DISABLE_WP_CRON is set: the site has a
+ * system cron, which runs the queue on the schedule its owner chose, and
+ * publishing requests must not start queue runs in its web workers.
  *
  * The runner class is Action Scheduler's, not a documented API (unchanged
  * since 3.0); without it nothing is dispatched and step 1 still makes the
@@ -57,6 +57,9 @@ final class WpQueueStarter {
   /** @var (\Closure(): void)|null test seam: replaces the loopback dispatch */
   private static ?\Closure $dispatch = null;
 
+  /** @var bool|null test seam: replaces the DISABLE_WP_CRON constant */
+  private static ?bool $wp_cron_disabled = null;
+
   /** A fact of this consumer was published in this request. */
   public static function note(IDDDConfig $config): void {
     self::$published[$config->prefix()] = $config;
@@ -72,7 +75,7 @@ final class WpQueueStarter {
   public static function start(): void {
     $published = self::$published;
     self::$published = [];
-    if ($published === [] || (defined('WP_CLI') && WP_CLI) || !function_exists('as_enqueue_async_action')) {
+    if ($published === [] || (defined('WP_CLI') && WP_CLI) || self::wp_cron_disabled() || !function_exists('as_enqueue_async_action')) {
       return;
     }
 
@@ -94,6 +97,10 @@ final class WpQueueStarter {
     }
   }
 
+  private static function wp_cron_disabled(): bool {
+    return self::$wp_cron_disabled ?? (defined('DISABLE_WP_CRON') && (bool) constant('DISABLE_WP_CRON'));
+  }
+
   private static function dispatch(): void {
     if (self::$dispatch !== null) {
       (self::$dispatch)();
@@ -110,9 +117,10 @@ final class WpQueueStarter {
   }
 
   /** @internal test seam */
-  public static function reset_for_tests(?\Closure $dispatch = null): void {
+  public static function reset_for_tests(?\Closure $dispatch = null, ?bool $wp_cron_disabled = null): void {
     self::$published = [];
     self::$hooked = false;
     self::$dispatch = $dispatch;
+    self::$wp_cron_disabled = $wp_cron_disabled;
   }
 }
