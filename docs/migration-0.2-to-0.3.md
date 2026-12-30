@@ -984,3 +984,8 @@ arrives on the next request, through the existing migration trigger.
   `wp ddd drain --before-rollback` and the rollback guide are gone. Remove the
   command from deploy scripts that call it. Upgrading from 0.6 works as before,
   and so do sites where another plugin still bundles a 0.6 copy.
+- **A listener whose `translate()` always throws ends at its budget** on Symfony
+  and plain PHP too, as it does on WordPress. Before, plain PHP repeated the
+  delivery for ever, and on Symfony the fact went to the failure transport with
+  its ledger row still pending. The listener is now marked exhausted, no failure
+  command is sent, and an error is logged.

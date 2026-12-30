@@ -92,7 +92,7 @@ final class SubscriptionRegistrar {
         );
       },
       static function (IIntegrationEvent $event, \Throwable $last) use ($translate, $id): void {
-        FailureCommand::send($translate($event), $last, $id);
+        FailureCommand::send($translate, $event, $last, $id);
       },
     ));
   }

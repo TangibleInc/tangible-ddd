@@ -6,10 +6,12 @@ namespace TangibleDDD\Core\Tests\Unit\Runtime;
 
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use TangibleDDD\Application\Events\IntegrationEnvelope;
 use TangibleDDD\Application\Process\LongProcess;
 use TangibleDDD\Application\Process\ProcessRunner;
 use TangibleDDD\Core\Tests\Unit\Fixtures\BrokenStartsOnProcess;
+use TangibleDDD\Core\Tests\Unit\Fixtures\CallbackLogger;
 use TangibleDDD\Core\Tests\Unit\Fixtures\ChargeCard;
 use TangibleDDD\Core\Tests\Unit\Fixtures\ChargeOnOrderListener;
 use TangibleDDD\Core\Tests\Unit\Fixtures\FulfilmentProcess;
@@ -27,6 +29,7 @@ use TangibleDDD\Runtime\Delivery\IntegrationDelivery;
 use TangibleDDD\Runtime\Delivery\Subscriber;
 use TangibleDDD\Runtime\Delivery\SubscriptionRegistrar;
 use TangibleDDD\Runtime\Delivery\SubscriptionRegistry;
+use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Testing\InMemoryDeliveryLedger;
 
 final class SubscriptionRegistrarTest extends TestCase {
@@ -43,6 +46,10 @@ final class SubscriptionRegistrarTest extends TestCase {
     RecordingCommand::$hints = [];
     RecordingProcessEntry::$journal = [];
     ChargeCard::$sends = 0;
+  }
+
+  protected function tearDown(): void {
+    HostDefaults::reset_for_tests();
   }
 
   private function registrar(?ContainerInterface $services = null): SubscriptionRegistrar {
@@ -219,6 +226,33 @@ final class SubscriptionRegistrarTest extends TestCase {
     $delivery->deliver(OrderPlaced::class, $wrapped);
     self::assertSame(['charge-failed'], RecordingCommand::labels(), 'fired once');
     self::assertSame(2, ChargeCard::$sends);
+  }
+
+  /** Looking for a failure command asks the listener for its command again. One that cannot answer must still end. */
+  public function test_a_listener_that_cannot_build_its_command_ends_at_its_budget(): void {
+    $listener = new class {
+      public int $asked = 0;
+      public static function event_class(): string { return OrderPlaced::class; }
+      public function translate(OrderPlaced $event): never {
+        $this->asked++;
+        throw new \RuntimeException("no course for order $event->order_id");
+      }
+    };
+    $logged = [];
+    HostDefaults::provide(LoggerInterface::class, new CallbackLogger(static function (string $m) use (&$logged): void { $logged[] = $m; }));
+    $this->registrar()->register_listener($listener);
+    $delivery = new IntegrationDelivery($this->registry, new InMemoryDeliveryLedger(), 2, new \Psr\Log\NullLogger());
+    $wrapped = IntegrationEnvelope::wrap(['order_id' => 8, 'sku' => 's'], 'corr', 1, self::EVENT_ID);
+
+    self::assertTrue($delivery->deliver(OrderPlaced::class, $wrapped)->needs_retry());
+    $second = $delivery->deliver(OrderPlaced::class, $wrapped);
+    $delivery->deliver(OrderPlaced::class, $wrapped);
+
+    self::assertSame(['listener:' . get_class($listener)], $second->exhausted);
+    self::assertFalse($second->needs_retry());
+    self::assertSame(3, $listener->asked, 'two attempts, and once for a failure command');
+    self::assertCount(1, $logged);
+    self::assertStringContainsString('no course for order 8', $logged[0]);
   }
 
   public function test_a_listener_command_gets_the_deterministic_id_uuid5_of_event_and_subscriber(): void {
