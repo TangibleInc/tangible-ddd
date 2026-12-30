@@ -13,7 +13,7 @@ use TangibleDDD\Symfony\Persistence\PoolerPolicy;
 
 /**
  * The worker side of D14: `LISTEN ddd_relay_<prefix>` on a DIRECT connection
- * and wait for a notification with PDO's pgsqlGetNotify(timeout), so an idle
+ * and wait for a notification with pdo_pgsql's getNotify(timeout), so an idle
  * `ddd:relay` reacts to a commit at once instead of on its next poll.
  *
  * - listen() is idempotent and is also done by the first wait().
@@ -91,18 +91,19 @@ final class PostgresListenWaiter implements IRelayWaiter {
       $this->sleep($seconds);
       return false;
     }
-    if (!$pdo instanceof \PDO || !method_exists($pdo, 'pgsqlGetNotify')) {
+    $notification = $this->reader($pdo);
+    if ($notification === null) {
       $this->degrade('the native connection is not a pdo_pgsql PDO');
       $this->sleep($seconds);
       return false;
     }
 
-    $first = $pdo->pgsqlGetNotify(\PDO::FETCH_ASSOC, (int) round($seconds * 1000));
+    $first = $notification((int) round($seconds * 1000));
     if ($first === false) {
       return false;
     }
     $this->record($first);
-    while (($more = $pdo->pgsqlGetNotify(\PDO::FETCH_ASSOC, 0)) !== false) {
+    while (($more = $notification(0)) !== false) {
       $this->record($more);
     }
     return true;
@@ -111,6 +112,26 @@ final class PostgresListenWaiter implements IRelayWaiter {
   /** @return list<string> payloads of the notifications the last wait() consumed */
   public function payloads(): array {
     return $this->payloads;
+  }
+
+  /**
+   * Reads the next notification, or false after a number of milliseconds.
+   *
+   * PHP 8.4 added Pdo\Pgsql::getNotify(), and 8.5 deprecates the old name on
+   * PDO: a worker that waits every second would log it every second. DBAL
+   * opens a Pdo\Pgsql from 8.4 on, but a connection made elsewhere with
+   * `new PDO` is still a plain one.
+   *
+   * @return (\Closure(int): (array<string, mixed>|false))|null null: not a pdo_pgsql connection
+   */
+  private function reader(mixed $native): ?\Closure {
+    if ($native instanceof \Pdo\Pgsql) {
+      return static fn (int $ms) => $native->getNotify(\PDO::FETCH_ASSOC, $ms);
+    }
+    if ($native instanceof \PDO && method_exists($native, 'pgsqlGetNotify')) {
+      return static fn (int $ms) => $native->pgsqlGetNotify(\PDO::FETCH_ASSOC, $ms);
+    }
+    return null;
   }
 
   /** @param array<string, mixed> $notification */

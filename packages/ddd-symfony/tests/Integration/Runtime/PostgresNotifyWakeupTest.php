@@ -99,6 +99,26 @@ final class PostgresNotifyWakeupTest extends PostgresTestCase {
     self::assertTrue($waiter->wait(2.0));
   }
 
+  /** PHP 8.5 deprecates PDO::pgsqlGetNotify(), and a relay waits about once a second. */
+  public function test_waiting_raises_no_deprecation(): void {
+    $waiter = new PostgresListenWaiter($this->secondConnection(), 'acme');
+    $raised = [];
+    set_error_handler(static function (int $level, string $message) use (&$raised): bool {
+      $raised[] = $message;
+      return true;
+    });
+    try {
+      (new PostgresNotifyRelayWakeup($this->db))->poke('acme');
+      $waiter->wait(0.0);
+      (new PostgresNotifyRelayWakeup($this->db))->poke('acme');
+      self::assertTrue($waiter->wait(2.0));
+    } finally {
+      restore_error_handler();
+    }
+
+    self::assertSame([], $raised);
+  }
+
   public function test_the_channel_is_derived_from_the_consumer_prefix(): void {
     self::assertSame('ddd_relay_acme', PostgresNotifyRelayWakeup::channel('acme'));
     $this->expectException(\InvalidArgumentException::class);
