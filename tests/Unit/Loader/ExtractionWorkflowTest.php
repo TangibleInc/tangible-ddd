@@ -56,7 +56,7 @@ class ExtractionWorkflowTest extends TestCase
 
         $this->assertStringStartsWith('mysql:8.0', (string) ($job['services']['mysql']['image'] ?? ''));
         $this->assertStringContainsString('tests/harness/run.sh loader', self::run_lines($job));
-        $checkout = array_values(array_filter($job['steps'] ?? [], static fn(array $s): bool => str_starts_with((string) ($s['uses'] ?? ''), 'actions/checkout@')));
+        $checkout = array_values(array_filter($job['steps'] ?? [], static fn(array $s): bool => str_contains((string) ($s['uses'] ?? ''), '/checkout@')));
         $this->assertSame(0, $checkout[0]['with']['fetch-depth'] ?? null);
     }
 

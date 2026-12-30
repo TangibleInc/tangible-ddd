@@ -59,11 +59,16 @@ final class SplitWorkflowTest extends TestCase
         $this->assertStringNotContainsString('github.token', $source);
         $this->assertSame(['contents' => 'read'], self::workflow()['permissions'] ?? null);
         $this->assertDoesNotMatchRegularExpression('/\bgit\s+push\b/', self::run_lines(), 'the workflow publishes nothing');
-        foreach (self::steps() as $step) {
-            if (str_starts_with((string) ($step['uses'] ?? ''), 'actions/checkout@')) {
-                $this->assertFalse($step['with']['persist-credentials'] ?? true, 'checkout keeps no credentials');
-            }
+        $this->assertNotEmpty(self::checkouts());
+        foreach (self::checkouts() as $step) {
+            $this->assertFalse($step['with']['persist-credentials'] ?? true, 'checkout keeps no credentials');
         }
+    }
+
+    /** @return list<array<string, mixed>> the checkout steps, whoever publishes the action */
+    private static function checkouts(): array
+    {
+        return array_values(array_filter(self::steps(), static fn(array $s): bool => str_contains((string) ($s['uses'] ?? ''), '/checkout@')));
     }
 
     public function test_it_splits_exactly_the_three_package_prefixes_with_splitsh_lite(): void
@@ -97,8 +102,7 @@ final class SplitWorkflowTest extends TestCase
         $this->assertMatchesRegularExpression('/LIBGIT2_VERSION:\s*1\.5\.\d+/', $source, 'git2go v34 needs libgit2 1.5');
         $this->assertMatchesRegularExpression('/LIBGIT2_SHA256:\s*[0-9a-f]{64}\b/', $source, 'the libgit2 tarball is checksummed');
 
-        $checkout = array_values(array_filter(self::steps(), static fn(array $s): bool => str_starts_with((string) ($s['uses'] ?? ''), 'actions/checkout@')));
-        $this->assertSame(0, $checkout[0]['with']['fetch-depth'] ?? null);
+        $this->assertSame(0, self::checkouts()[0]['with']['fetch-depth'] ?? null);
     }
 
     public function test_the_split_commits_are_handed_back_not_published(): void
