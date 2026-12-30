@@ -38,5 +38,6 @@ final class WpdbTransactionDepth {
   /** @internal test seam */
   public static function reset_for_tests(): void {
     self::$depth = 0;
+    WpdbTransactionWatch::reset_for_tests();
   }
 }

@@ -951,6 +951,14 @@ arrives on the next request, through the existing migration trigger.
 
 ## After 0.9.7 (external effects on WordPress — schema v14)
 
+- **A command that loses its database connection or a deadlock inside its
+  transaction now fails** with `TransactionFailed` on WordPress, and nothing of
+  it is saved. Before, `$wpdb` hid both: the writes after that point were saved
+  without the ones before it, and the command counted as successful. A START
+  or COMMIT that MySQL refuses is no longer ignored either. Consumer action: look at who
+  catches exceptions around `send()`, and at listeners that should try again
+  (`#[Retries]`; the default is one attempt).
+  Limits: [consistency](consistency-and-recovery.md#a-transaction-that-mysql-ends-by-itself).
 - **Schema v14** adds `ddd_effect_journal` on WordPress, on the next request.
   Nothing uses it until a consumer sends an effect command. Exclude it from any
   cleanup: an effect whose row is gone is performed again.
