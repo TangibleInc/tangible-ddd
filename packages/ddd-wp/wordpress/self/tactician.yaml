@@ -6,6 +6,7 @@ services:
     public: true
     arguments:
       - '@TangibleDDD\Application\Correlation\CorrelationMiddleware'
+      - '@TangibleDDD\Runtime\Effects\EffectMiddleware'
       - '@TangibleDDD\Application\Persistence\TransactionMiddleware'
       - '@TangibleDDD\Application\Intents\IntentsMiddleware'
       - '@TangibleDDD\Application\Events\DomainEventsPublishMiddleware'
@@ -29,6 +30,14 @@ services:
   # as its sole argument.
   TangibleDDD\Application\CQRS\SelfExecutingCommandMiddleware:
     arguments: ['@service_container']
+
+  # External effects: the framework's own bus carries the same stages as a
+  # consumer's.
+  TangibleDDD\Runtime\Effects\EffectMiddleware:
+    arguments:
+      $consumer: '@TangibleDDD\Infra\IDDDConfig'
+      $handlers: '@service_container'
+      $mapping: '@tactician.command_to_handler_mapping'
 
   tactician.middleware.command_handler:
     class: League\Tactician\Handler\CommandHandlerMiddleware

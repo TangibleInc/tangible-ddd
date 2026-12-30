@@ -6,14 +6,13 @@ namespace TangibleDDD\Runtime\Delivery;
 
 use Psr\Container\ContainerInterface;
 use TangibleDDD\Application\Commands\ICommand;
-use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Application\EventHandlers\IntegrationTranslator;
 use TangibleDDD\Runtime\Ids\DeterministicCommandId;
 use TangibleDDD\Application\Process\Awaits;
 use TangibleDDD\Application\Process\LongProcess;
 use TangibleDDD\Application\Process\StartsOn;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
-use TangibleDDD\Runtime\Effects\IEffectCommand;
+use TangibleDDD\Runtime\Effects\FailureCommand;
 use TangibleDDD\Runtime\Process\IProcessEntry;
 
 /**
@@ -93,22 +92,7 @@ final class SubscriptionRegistrar {
         );
       },
       static function (IIntegrationEvent $event, \Throwable $last) use ($translate, $id): void {
-        $command = $translate($event);
-        if (!$command instanceof IEffectCommand) {
-          return;
-        }
-        $failure = $command->failure_command($last);
-        if ($failure === null) {
-          return;
-        }
-        // D1: a re-fired compensation (crash before the ledger's terminal
-        // marker) repeats the same command id, uuid5(event_id,
-        // "{subscriber}#failure"), so the failure command can dedup on it.
-        $eventId = Correlation::current_fact()?->event_id ?? '';
-        DeterministicCommandId::within(
-          $eventId !== '' ? DeterministicCommandId::for_fact($eventId, $id . '#failure') : null,
-          static fn () => $failure->send()
-        );
+        FailureCommand::send($translate($event), $last, $id);
       },
     ));
   }

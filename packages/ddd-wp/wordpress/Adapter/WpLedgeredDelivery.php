@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace TangibleDDD\WordPress\Adapter;
 
+use TangibleDDD\Application\Correlation\Correlation;
+use TangibleDDD\Application\Correlation\TraceContext;
+use TangibleDDD\Application\Events\IntegrationEnvelope;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Infra\Consumers\ConsumerRegistry;
 use TangibleDDD\Infra\DDDConfig;
@@ -11,6 +14,7 @@ use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Runtime\Delivery\DeliveryBudgetExhausted;
 use TangibleDDD\Runtime\Delivery\IDeliveryLedger;
 use TangibleDDD\Runtime\Delivery\IntegrationDelivery;
+use TangibleDDD\Runtime\Effects\EffectInProgress;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\IClock;
 use TangibleDDD\Runtime\Support\Log;
@@ -36,6 +40,9 @@ use TangibleDDD\Runtime\SystemClock;
  *   scheduled at now + IntegrationDelivery::backoff_seconds(attempt), which
  *   re-runs only the DDD subscribers of that hook through the same gate
  *   (redeliver()); raw callbacks never run twice;
+ * - EffectInProgress (another worker is performing the same effect) → the
+ *   same redelivery, but no attempt is spent, so it never leads to the
+ *   compensation;
  * - at the budget (budget()): its on_exhausted compensation (when it has
  *   one) and then the terminal marker; a throwing compensation stays
  *   pending and is re-fired on a later delivery; a fact that no longer
@@ -396,6 +403,15 @@ final class WpLedgeredDelivery {
       // A by-reference envelope (D6) is resolved inside the gate, so a
       // payload that cannot be loaded fails this attempt like any error.
       ($entry['invoke'])(WpLargeEnvelope::resolve($wrapped));
+    } catch (EffectInProgress $e) {
+      // Another worker has this effect in hand. It is not a failure of this
+      // subscriber: come back for the result, with every attempt still left.
+      if ($ledger instanceof WpDeliveryLedger) {
+        $ledger->mark_failed_with($id, $eventId, $e->getMessage(), $attempts, self::redeliveryArgs($hook, $entry['event'], $wrapped));
+      }
+      Log::write(null, sprintf('[ddd delivery] subscriber %s waits on %s event %s: %s', $id, $hook, $eventId, $e->getMessage()), 'notice');
+      self::scheduleRedelivery($hook, $entry['event'], $eventId, $wrapped, max(1, $attempts));
+      return;
     } catch (\Throwable $e) {
       $attempt = $attempts + 1;
       if ($ledger instanceof WpDeliveryLedger) {
@@ -424,7 +440,8 @@ final class WpLedgeredDelivery {
     if ($entry['onExhausted'] !== null) {
       try {
         $class = $entry['event'];
-        $event = $class::from_payload(\TangibleDDD\Application\Events\IntegrationEnvelope::unwrap(WpLargeEnvelope::resolve($wrapped))->payload);
+        $envelope = IntegrationEnvelope::unwrap(WpLargeEnvelope::resolve($wrapped));
+        $event = $class::from_payload($envelope->payload);
       } catch (\Throwable $e) {
         // The fact no longer decodes: the compensation can never be built.
         // Terminal without it, as core IntegrationDelivery::poisoned() does.
@@ -436,7 +453,10 @@ final class WpLedgeredDelivery {
         return true;
       }
       try {
-        ($entry['onExhausted'])($event, $last);
+        // Caused by the fact, as the subscriber's own command was; the
+        // failure command's id is derived from it.
+        $scope = ($envelope->trace_context() ?? TraceContext::root())->for_fact($eventId, $class);
+        Correlation::within($scope, static fn () => ($entry['onExhausted'])($event, $last));
       } catch (\Throwable $e) {
         Log::write(null, sprintf(
           '[ddd delivery] failure callback of %s for event %s threw; compensation stays pending and is retried: %s',

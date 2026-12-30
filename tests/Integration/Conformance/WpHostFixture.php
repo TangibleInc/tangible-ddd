@@ -14,6 +14,7 @@ use TangibleDDD\Application\Process\ProcessRunner;
 use TangibleDDD\Conformance\AuditEntry;
 use TangibleDDD\Conformance\AuditSinkFaults;
 use TangibleDDD\Conformance\BusOptions;
+use TangibleDDD\Conformance\EffectStateHost;
 use TangibleDDD\Conformance\Fixtures\Process\ProcessJournal;
 use TangibleDDD\Conformance\FreshProcesses;
 use TangibleDDD\Conformance\FreshRun;
@@ -47,6 +48,8 @@ use TangibleDDD\Runtime\Delivery\IntegrationDelivery;
 use TangibleDDD\Runtime\Delivery\ISubscriptionRegistry;
 use TangibleDDD\Runtime\Delivery\ITransport;
 use TangibleDDD\Runtime\Delivery\SubscriptionRegistry;
+use TangibleDDD\Runtime\Effects\IEffectJournal;
+use TangibleDDD\Runtime\Effects\UnrecordedEffects;
 use TangibleDDD\Runtime\FrozenClock;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\IClock;
@@ -73,6 +76,7 @@ use TangibleDDD\Tests\Integration\Conformance\Support\WpdbFaults;
 use TangibleDDD\Tests\Integration\Conformance\Support\WpProcessWorker;
 use TangibleDDD\WordPress\Adapter\GetLockProcessLock;
 use TangibleDDD\WordPress\Adapter\HostDefaultsWiring;
+use TangibleDDD\WordPress\Adapter\WpdbEffectJournal;
 use TangibleDDD\WordPress\Adapter\WpdbTransactionDepth;
 use TangibleDDD\WordPress\Adapter\WpdbWorkflowWaitStore;
 use TangibleDDD\WordPress\Adapter\WpLedgeredDelivery;
@@ -127,7 +131,7 @@ use TangibleDDD\WordPress\Adapter\WpLedgeredDelivery;
  * through BaseBehaviourConfig's fallback registry (wp provides no
  * IBehaviourTypes, CR-W5HF-4).
  */
-final class WpHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, FreshProcesses, ProcessDecodeFaults, WorkflowWaitHost {
+final class WpHostFixture implements HostFixture, AuditSinkFaults, RecordsSignals, ProcessHost, FreshProcesses, ProcessDecodeFaults, WorkflowWaitHost, EffectStateHost {
 
   private const WAKE_HOOKS = ['process_continue', 'await_timeout', 'ddd_wakeup'];
 
@@ -543,7 +547,27 @@ final class WpHostFixture implements HostFixture, AuditSinkFaults, RecordsSignal
    * WpOperatorView does not implement IOperatorView yet (WP8-2).
    */
   public function operator_view(): IOperatorView {
-    return new PortOperatorView($this->config, $this->rt->admin, $this->rt->processStore, $this->clock);
+    return new PortOperatorView($this->config, $this->rt->admin, $this->rt->processStore, $this->clock, [
+      new UnrecordedEffects(new WpdbEffectJournal($this->config, $this->clock), $this->config->prefix(), $this->clock),
+    ]);
+  }
+
+  // ── EffectStateHost (D1, E2) ─────────────────────────────────────────────
+
+  /** The journal the bus's EffectMiddleware gets for this consumer. */
+  public function effect_journal(): IEffectJournal {
+    return HostDefaults::for(IEffectJournal::class, $this->config)
+      ?? throw new \LogicException('WpHostPortFactory serves no effect journal at the installed schema');
+  }
+
+  /**
+   * The command bus (it always carries EffectMiddleware). The scenarios
+   * retry a failed effect, which a wp listener does only when its consumer
+   * opts in.
+   */
+  public function effect_bus(array $handlers): CommandBus {
+    update_option($this->config->option(WpLedgeredDelivery::ATTEMPTS_OPTION), IntegrationDelivery::DEFAULT_BUDGET, false);
+    return $this->rt->commandBus($handlers);
   }
 
   public function consumer_prefix(): string {

@@ -234,6 +234,7 @@ final class ScaffoldTemplatesConformanceTest extends TestCase {
     $this->assertSame(
       [
         '@TangibleDDD\Application\Correlation\CorrelationMiddleware',
+        '@TangibleDDD\Runtime\Effects\EffectMiddleware',
         '@TangibleDDD\Application\Persistence\TransactionMiddleware',
         '@TangibleDDD\Application\Intents\IntentsMiddleware',
         '@TangibleDDD\Application\Events\DomainEventsPublishMiddleware',
@@ -252,6 +253,15 @@ final class ScaffoldTemplatesConformanceTest extends TestCase {
       'TangibleDDD\Application\Intents\IntentsMiddleware',
       $registered,
       'the middleware the bus references is registered (autowired)',
+    );
+    $this->assertSame(
+      [
+        '$consumer' => '@TangibleDDD\Infra\IDDDConfig',
+        '$handlers' => '@service_container',
+        '$mapping' => '@tactician.command_to_handler_mapping',
+      ],
+      $services['TangibleDDD\Runtime\Effects\EffectMiddleware']['arguments'],
+      'the effect journal is the consumer\'s own',
     );
   }
 

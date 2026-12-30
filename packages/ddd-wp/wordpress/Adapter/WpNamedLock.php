@@ -22,15 +22,28 @@ final class WpNamedLock {
 
   /** @throws LockNotAcquired */
   public static function acquire(string $name, int $timeoutSeconds = 5): void {
+    if (!self::acquired($name, $timeoutSeconds)) {
+      throw self::refused($name, "GET_LOCK timed out after {$timeoutSeconds}s (lock held elsewhere)");
+    }
+  }
+
+  /**
+   * False when another session holds the lock, for a caller that treats that
+   * differently from a server that cannot lock.
+   *
+   * @throws LockNotAcquired when the server did not answer
+   */
+  public static function acquired(string $name, int $timeoutSeconds): bool {
     $db = self::db();
     $acquired = $db->get_var($db->prepare('SELECT GET_LOCK(%s, %d)', $name, $timeoutSeconds));
-
-    if ($acquired === null || (string) $acquired !== '1') {
-      $reason = $acquired === null
-        ? 'GET_LOCK returned NULL' . (!empty($db->last_error) ? " ({$db->last_error})" : ' (lock query error)')
-        : "GET_LOCK timed out after {$timeoutSeconds}s (lock held elsewhere)";
-      throw new LockNotAcquired("Could not acquire lock $name: $reason. Nothing ran; the action fails and can be retried.");
+    if ($acquired === null) {
+      throw self::refused($name, 'GET_LOCK returned NULL' . (!empty($db->last_error) ? " ({$db->last_error})" : ' (lock query error)'));
     }
+    return (string) $acquired === '1';
+  }
+
+  private static function refused(string $name, string $reason): LockNotAcquired {
+    return new LockNotAcquired("Could not acquire lock $name: $reason. Nothing ran; the action fails and can be retried.");
   }
 
   /**

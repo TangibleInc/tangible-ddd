@@ -94,7 +94,8 @@ final class CatalogueTest extends TestCase {
       'effect.journal-reuse', ...self::D3_IDS,
     ],
     'pdo' => ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class', 'effect.journal-reuse', ...self::D3_IDS],
-    'wp' => ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class'],
+    // wp's effect journal came after wave 4 (ADR 0031).
+    'wp' => ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class', 'effect.journal-reuse'],
     'sf' => [
       'process.alarm-long', 'workflow.fact-ignition-once', 'codec.large-payload', 'decode.unknown-class',
       'effect.journal-reuse', 'wakeup.post-commit', ...self::D3_IDS,
@@ -106,14 +107,14 @@ final class CatalogueTest extends TestCase {
 
   /**
    * Wave 5 (CR-W5C5-1, docs/extraction/wave5-conformance-5-change-requests.md):
-   * id => [mem, pdo, wp, sf]. wp is `-` where the wp adapters do not
-   * support the behaviour (no fact column, no effect journal).
+   * id => [mem, pdo, wp, sf]. wp is `-` where the wp adapters did not
+   * support the behaviour in wave 5 (no fact column).
    */
   private const WAVE_5 = [
     'lock.parked-answer'                     => [5, 5, null, 5],
     'process.resume-contention-keeps-answer' => [5, 5, null, 5],
     'process.resume-cause'                   => [5, 5, 5, 5],
-    'effect.performed-not-recorded'          => [5, 5, null, 5],
+    'effect.performed-not-recorded'          => [5, 5, 5, 5],
     'workflow.item-deterministic-id'         => [5, 5, 5, 5],
     'delivery.cross-consumer-once'           => [null, null, null, 5],
   ];
@@ -129,7 +130,7 @@ final class CatalogueTest extends TestCase {
   }
 
   public function test_wave_4_lists_match_register_section_8_exactly(): void {
-    $counts = ['mem' => 8, 'pdo' => 7, 'wp' => 3, 'sf' => 9];
+    $counts = ['mem' => 8, 'pdo' => 7, 'wp' => 4, 'sf' => 9];
     foreach (self::WAVE_4 as $host => $ids) {
       self::assertCount($counts[$host], $ids);
       self::assertEqualsCanonicalizing($ids, ScenarioCatalogue::first_due_at($host, 4), "$host wave 4");

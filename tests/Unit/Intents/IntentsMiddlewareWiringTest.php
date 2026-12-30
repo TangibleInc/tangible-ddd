@@ -15,6 +15,7 @@ use TangibleDDD\Application\Events\DomainEventsPublishMiddleware;
 use TangibleDDD\Application\Intents\IntentsMiddleware;
 use TangibleDDD\Application\Persistence\TransactionMiddleware;
 use TangibleDDD\Infra\IDDDConfig;
+use TangibleDDD\Runtime\Effects\EffectMiddleware;
 use TangibleDDD\Tests\Fakes\FakeDDDConfig;
 
 /**
@@ -55,6 +56,7 @@ class IntentsMiddlewareWiringTest extends TestCase {
     $this->assertSame(
       [
         CorrelationMiddleware::class,
+        EffectMiddleware::class,
         TransactionMiddleware::class,
         IntentsMiddleware::class,
         DomainEventsPublishMiddleware::class,

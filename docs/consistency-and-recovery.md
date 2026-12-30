@@ -126,10 +126,14 @@ outcome if both reach the provider.
 
 **Framework.** On hosts with `EffectMiddleware`, a journal lookup precedes
 `perform()`. The journal stores the result before transactional `record()`.
-Two workers can both miss before either stores. A transaction lock held
-through external I/O would conflict with the effect protocol.
+On WordPress a named lock per key keeps a second worker out from the lookup
+until the recording has committed ([ADR 0031](adr/0031-one-worker-at-a-time-performs-an-effect-on-wordpress.md)).
+On Symfony and plain PHP there is no such lock: two workers can both miss
+before either stores. On every host the result stored first is kept and
+recorded, and a late one is logged.
 
-**Consumer.** Use provider idempotency where supported. Otherwise design a
+**Consumer.** Use provider idempotency where supported, with the lock too: it
+says nothing about a worker that died during the call. Otherwise design a
 durable one-shot reservation or explicit coordination appropriate to the
 effect. Decide how late or conflicting results are handled. Test two
 workers paused between lookup and storage. Measure provider calls as well

@@ -671,6 +671,20 @@
                 }
             ]
         },
+        "TangibleDDD\\WordPress\\install_effect_journal_table": {
+            "file": "tables.php",
+            "byRef": false,
+            "returnType": "void",
+            "params": [
+                {
+                    "name": "config",
+                    "type": "TangibleDDD\\Infra\\IDDDConfig",
+                    "default": null,
+                    "byRef": false,
+                    "variadic": false
+                }
+            ]
+        },
         "TangibleDDD\\WordPress\\install_outbox_tables": {
             "file": "tables.php",
             "byRef": false,
@@ -1531,7 +1545,7 @@
         }
     },
     "constants": {
-        "TangibleDDD\\WordPress\\DDD_SCHEMA_VERSION": "13",
+        "TangibleDDD\\WordPress\\DDD_SCHEMA_VERSION": "14",
         "TangibleDDD\\WordPress\\TABLES_INSTALLED_ACTION": "'tangible_ddd_tables_installed'"
     }
 }

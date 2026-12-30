@@ -112,6 +112,7 @@ arguments have repeatedly drifted as framework constructors evolved.
 | --- | --- |
 | `TangibleDDD\Infra\IDDDConfig` | Alias to this consumer's config |
 | `CorrelationMiddleware` | Outermost command scope, nesting guard, correlation, audit |
+| `EffectMiddleware` | Performs a command's external call outside the transaction and keeps its result |
 | `TransactionMiddleware` | Framework wpdb transaction for `ITransactionalCommand`, or a consumer-specific transaction middleware with an explicitly verified gate |
 | `IntentsMiddleware` | Lets `Intents::capture()` open a window in the act; fails the act, inside the transaction, if a captured intent is left undecided ([captured intents](intents.md)) |
 | `EventsUnitOfWork` | Collects aggregate domain events |
@@ -141,12 +142,35 @@ The command middleware order is outermost to innermost:
 
 ```text
 CorrelationMiddleware
+  -> EffectMiddleware
   -> TransactionMiddleware
   -> IntentsMiddleware
   -> DomainEventsPublishMiddleware
   -> SelfExecutingCommandMiddleware
   -> CommandHandlerMiddleware
 ```
+
+`EffectMiddleware` performs a command that calls an external system
+([External effects](../README.md#external-effects)). It sits outside the
+transaction, because the call must not run in one. On WordPress it needs three
+arguments by name:
+
+```yaml
+  TangibleDDD\Runtime\Effects\EffectMiddleware:
+    arguments:
+      $consumer: '@TangibleDDD\Infra\IDDDConfig'
+      $handlers: '@service_container'
+      $mapping: '@tactician.command_to_handler_mapping'
+```
+
+`$consumer` gives the bus this plugin's own effect journal and lock. A bus
+without the middleware runs every other command as before; an effect command
+throws `EffectMiddlewareMissing`. Before schema version 14 is installed an
+effect is refused with `NoEffectJournal`, before it performs. A consumer that
+supplies its own connection (`IProvidesHostConnection`) gets its journal on
+that connection. It should also pass `$boundary`, an `ITransactionBoundary`
+whose `is_active()` answers for it: the default one only sees transactions on
+`$wpdb`.
 
 `IntentsMiddleware` (from 0.6.13) goes on every command bus, right after
 `TransactionMiddleware`, so its end-of-act check runs after synchronous
@@ -320,6 +344,7 @@ consumer prefixes:
 8. `ddd_wakeups`, `ddd_delivery_ledger`, `ddd_relay_pauses` (schema version 10)
 9. `behaviour_workflow_waits`, `behaviour_workflow_wait_routes` (schema version 12)
 10. `behaviour_workflow_passes` (schema version 13; audit only)
+11. `ddd_effect_journal` (schema version 14; never delete its rows)
 
 `boot()` registers migrations on `init` and `admin_init`; a separate activation
 hook is optional. When an activation or CLI path needs to migrate explicitly,

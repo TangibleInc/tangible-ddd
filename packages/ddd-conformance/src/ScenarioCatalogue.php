@@ -69,13 +69,13 @@ final class ScenarioCatalogue {
     'audit.sink-fails'                        => [2, 3, 2, 3],
     'codec.large-payload'                     => [4, 4, 4, 4],
     'decode.unknown-class'                    => [4, 4, 4, 4],
-    'effect.journal-reuse'                    => [4, 4, null, 4],
+    'effect.journal-reuse'                    => [4, 4, 4, 4],
     'wakeup.post-commit'                      => [null, null, null, 4],
     // wave 5 (CR-W5C5-1): TXP process-kernel demands AW1, AW2, E2, W4 and sf multi-consumer
     'lock.parked-answer'                      => [5, 5, null, 5],
     'process.resume-contention-keeps-answer'  => [5, 5, null, 5],
     'process.resume-cause'                    => [5, 5, 5, 5],
-    'effect.performed-not-recorded'           => [5, 5, null, 5],
+    'effect.performed-not-recorded'           => [5, 5, 5, 5],
     'workflow.item-deterministic-id'          => [5, 5, 5, 5],
     'delivery.cross-consumer-once'            => [null, null, null, 5],
   ];

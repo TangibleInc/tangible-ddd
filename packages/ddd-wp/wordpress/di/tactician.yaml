@@ -20,18 +20,21 @@ services:
   #
   # Middleware order:
   # 1. CorrelationMiddleware - THE ACT BRACKET: guard + scope + audit record
-  # 2. TransactionMiddleware - starts database transaction (for ITransactionalCommand)
-  # 3. IntentsMiddleware - watches the act so Intents::capture() can open a
+  # 2. EffectMiddleware - performs an effect command's external call outside
+  #    the transaction and keeps its result (other commands pass through)
+  # 3. TransactionMiddleware - starts database transaction (for ITransactionalCommand)
+  # 4. IntentsMiddleware - watches the act so Intents::capture() can open a
   #    window; fails the act (inside the transaction) on undecided intents
-  # 4. DomainEventsPublishMiddleware - publishes events (writes to outbox inside transaction)
-  # 5. SelfExecutingCommandMiddleware - runs a SelfHandlingCommand's own handle()
+  # 5. DomainEventsPublishMiddleware - publishes events (writes to outbox inside transaction)
+  # 6. SelfExecutingCommandMiddleware - runs a SelfHandlingCommand's own handle()
   #    (terminal for those; short-circuits before the naming-convention resolver)
-  # 6. CommandHandlerMiddleware - executes the handler (plain commands)
+  # 7. CommandHandlerMiddleware - executes the handler (plain commands)
   #
   League\Tactician\CommandBus:
     public: true
     arguments:
       - '@TangibleDDD\Application\Correlation\CorrelationMiddleware'
+      - '@TangibleDDD\Runtime\Effects\EffectMiddleware'
       - '@TangibleDDD\Application\Persistence\TransactionMiddleware'
       - '@TangibleDDD\Application\Intents\IntentsMiddleware'
       - '@TangibleDDD\Application\Events\DomainEventsPublishMiddleware'
@@ -67,6 +70,17 @@ services:
   # @service_container argument — it is not reliably autowired by type.
   TangibleDDD\Application\CQRS\SelfExecutingCommandMiddleware:
     arguments: ['@service_container']
+
+  # ============================================
+  # External effects
+  # ============================================
+  # $consumer selects this plugin's own effect journal and lock. $handlers
+  # and $mapping find the handler of an effect that has one, as for commands.
+  TangibleDDD\Runtime\Effects\EffectMiddleware:
+    arguments:
+      $consumer: '@TangibleDDD\Infra\IDDDConfig'
+      $handlers: '@service_container'
+      $mapping: '@tactician.command_to_handler_mapping'
 
   # ============================================
   # Handler Middleware

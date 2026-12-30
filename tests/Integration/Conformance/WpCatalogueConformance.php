@@ -45,17 +45,17 @@ final class WpCatalogueConformance extends TestCase {
     'worker.no-leak',
   ];
 
-  /** Register section 8, wave 4, wp (3 ids; D1, D10 and the D3 ids are `-` on wp, O9 and CR-W4C4-1). */
-  private const WP_WAVE_4 = ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class'];
+  /** Register section 8, wave 4, wp (4 ids, D1 since ADR 0031; D10 and the D3 ids are `-` on wp, O9 and CR-W4C4-1). */
+  private const WP_WAVE_4 = ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class', 'effect.journal-reuse'];
 
-  /** Register section 8, wave 5, wp (2 ids, CR-W5C5-1; AW2 and E2 are `-` on wp, cross-consumer is sf only). */
-  private const WP_WAVE_5 = ['process.resume-cause', 'workflow.item-deterministic-id'];
+  /** Register section 8, wave 5, wp (3 ids, CR-W5C5-1, E2 since ADR 0031; AW2 is `-` on wp, cross-consumer is sf only). */
+  private const WP_WAVE_5 = ['process.resume-cause', 'workflow.item-deterministic-id', 'effect.performed-not-recorded'];
 
   public function test_wp_wave_5_matches_register_section_8(): void {
     self::assertEqualsCanonicalizing(self::WP_WAVE_5, ScenarioCatalogue::first_due_at('wp', 5));
     $due = ScenarioCatalogue::due_by('wp', 5);
     self::assertEqualsCanonicalizing([...self::WP_WAVE_2, ...self::WP_WAVE_3, ...self::WP_WAVE_4, ...self::WP_WAVE_5], $due);
-    foreach (['lock.parked-answer', 'process.resume-contention-keeps-answer', 'effect.performed-not-recorded', 'delivery.cross-consumer-once'] as $outOfScope) {
+    foreach (['lock.parked-answer', 'process.resume-contention-keeps-answer', 'delivery.cross-consumer-once'] as $outOfScope) {
       self::assertNotContains($outOfScope, $due, "$outOfScope is - on wp");
     }
   }
@@ -79,7 +79,7 @@ final class WpCatalogueConformance extends TestCase {
   public function test_wp_wave_4_matches_register_section_8(): void {
     self::assertEqualsCanonicalizing(self::WP_WAVE_4, ScenarioCatalogue::first_due_at('wp', 4));
     self::assertEqualsCanonicalizing([...self::WP_WAVE_2, ...self::WP_WAVE_3, ...self::WP_WAVE_4], ScenarioCatalogue::due_by('wp', 4));
-    foreach (['effect.journal-reuse', 'workflow.fact-ignition-once', 'wakeup.post-commit', 'process.await-keyed-precheck', 'process.await-any-cancellation', 'process.await-all-dynamic'] as $outOfScope) {
+    foreach (['workflow.fact-ignition-once', 'wakeup.post-commit', 'process.await-keyed-precheck', 'process.await-any-cancellation', 'process.await-all-dynamic'] as $outOfScope) {
       self::assertNotContains($outOfScope, ScenarioCatalogue::due_by('wp', 4), "$outOfScope is - on wp");
     }
   }
