@@ -2,6 +2,19 @@
 
 All notable changes to `tangible/ddd` and the packages split out of it. One version line covers every package.
 
+## 0.9.8 (2026-12-30)
+
+- **On WordPress a command that loses its database connection or a deadlock halfway fails as a whole** (#123). `$wpdb` hides both, so the writes before that point were gone, the ones after it were saved, and the command counted as successful. It now throws `TransactionFailed` and saves nothing. The command bus no longer ignores a START or COMMIT that MySQL refuses. A failed command is only sent again if its caller does that: a WordPress listener has one attempt unless it declares `#[Retries]`. Limits: [consistency](docs/consistency-and-recovery.md#a-transaction-that-mysql-ends-by-itself).
+- **External effects on WordPress**, such as a Stripe charge ([ADR 0031](docs/adr/0031-one-worker-at-a-time-performs-an-effect-on-wordpress.md), #115). `EffectMiddleware` performs the call outside the transaction and keeps its result, and one worker at a time performs a given key. A bus of your own has to add the middleware.
+- **Behaviour change: a WordPress listener whose command is an effect sends its `failure_command()`** when it is out of attempts. For that, `get_command()` is called once more at the end, for every listener.
+- **A listener that cannot build its command ends at its budget on every host** (#119). Plain PHP repeated the delivery for ever, and Symfony never marked it exhausted.
+- **`wp ddd ops` can run every repair it lists** (#117): `--retry`, `--replay`, `--discard` and `--redeliver` are new. It also lists failed workflows and their failed items.
+- **Correction: long processes on WordPress may use `AwaitEvent::keyed()`, `AwaitAny`, `AwaitAll::keyed()` and `IPrecheckAwait`** (#121). They already worked. The documentation, and the 0.9.2 entry below, said that they did not. The conformance suite now runs them there.
+- **Removed: going back to 0.6** ([ADR 0033](docs/adr/0033-a-site-does-not-go-back-to-0-6.md), #125), with `wp ddd drain --before-rollback`. A deploy script that calls that command has to drop the line. Upgrading from 0.6 works as before.
+- **PHP 8.5:** the Symfony relay, the core and the WordPress package no longer use calls that it deprecates (#118, #120).
+- **Schema version 14** adds `ddd_effect_journal` on WordPress, through the usual migration. No Symfony script.
+- **The loader entry is `loader/tangible-ddd-0_9_8.php`**, and the registration functions are `tangible_ddd_register_0_9_8` and `tangible_ddd_initialize_0_9_8`.
+
 ## 0.9.7 (2026-12-29)
 
 - **A workflow run keeps the latest result of each behaviour, not its history** ([ADR 0030](docs/adr/0030-a-run-keeps-its-latest-results-and-the-audit-its-passes.md), #113). Handlers still receive it as `$previous`. `BehaviourExecutionResult::$history` stays empty for a run that `WorkflowHandler` drives. `BehaviourWorkflow::maybe_advance()` still chains; it and the methods that read the chain are deprecated.
