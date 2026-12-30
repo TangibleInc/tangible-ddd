@@ -965,3 +965,7 @@ arrives on the next request, through the existing migration trigger.
   default of one attempt that is after the first failure, so give such a
   listener `#[Retries]`. For this, `get_command()` is called once more at the
   end, for every listener.
+- **`wp ddd ops` has a flag for every repair it lists**: `--retry`, `--replay`,
+  `--discard` and `--redeliver` are new. It also lists failed workflows and
+  their failed items, so a site that had them all along shows more rows than
+  before.

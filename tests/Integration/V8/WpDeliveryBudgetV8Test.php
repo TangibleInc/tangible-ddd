@@ -106,7 +106,7 @@ final class WpDeliveryBudgetV8Test extends V8TestCase {
     [$item] = (new WpOperatorView($this->config))->list('delivery');
 
     self::assertSame("$id @ " . self::EVENT_ID, $item['key']);
-    self::assertSame([1, 1, 'mailer down', []], [$item['attempts'], $item['budget'], $item['last_error'], $item['repair_actions']]);
+    self::assertSame([1, 1, 'mailer down', ['redeliver']], [$item['attempts'], $item['budget'], $item['last_error'], $item['repair_actions']]);
   }
 
   public function test_the_consumer_option_opts_its_listeners_into_retries(): void {

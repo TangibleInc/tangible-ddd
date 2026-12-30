@@ -156,7 +156,8 @@ class DDD_Command {
 
   /**
    * The operator view: every retry layer (relay, delivery, wakeup,
-   * process, effect) with attempts against budget and the applicable repairs.
+   * process, workflow, effect) with attempts against budget and the
+   * applicable repairs. Each repair is a flag that takes the key of its row.
    *
    * ## OPTIONS
    *
@@ -171,6 +172,7 @@ class DDD_Command {
    *   - delivery
    *   - wakeup
    *   - process
+   *   - workflow
    *   - effect
    * ---
    *
@@ -189,6 +191,23 @@ class DDD_Command {
    *   - json
    *   - csv
    * ---
+   *
+   * [--retry=<event-id>]
+   * : Repair: relay the outbox row of this event now, with its attempts
+   *   reset. Refused while a worker holds it. Needs --consumer.
+   *
+   * [--replay=<dead-letter>]
+   * : Repair: put this dead letter (its number, or the key as listed) back in
+   *   the outbox under its original event id. Needs --consumer.
+   *
+   * [--discard=<dead-letter>]
+   * : Repair: delete this dead letter, so its event is never delivered.
+   *   Needs --consumer.
+   *
+   * [--redeliver=<pair>]
+   * : Repair: run the listener of this delivery pair again, with all its
+   *   attempts back, after it ran out of them. Its command may have partly
+   *   run before, and a failure command may have been sent. Needs --consumer.
    *
    * [--rearm=<key>]
    * : Repair: re-arm the exhausted wakeup intent with this idempotency key
@@ -225,6 +244,8 @@ class DDD_Command {
    *
    *     wp ddd ops
    *     wp ddd ops --layer=delivery --format=json
+   *     wp ddd ops --consumer=tgbl_cred --replay=12
+   *     wp ddd ops --consumer=tgbl_cred --redeliver='listener:Tangible\Cred\Listeners\SendWelcome @ 0b6f…'
    *     wp ddd ops --consumer=tgbl_cred --rearm=timeout:42:3
    *     wp ddd ops --consumer=tgbl_cred --abandon='action:Closure@wp-content/plugins/x/x.php:12 @ 0b6f…'
    *     wp ddd ops --consumer=tgbl_cred --resume-stranded=42
@@ -232,6 +253,30 @@ class DDD_Command {
    *     wp ddd ops --consumer=tgbl_cred --invalidate='stripe:customer:7' --reason='customer deleted in Stripe'
    */
   public function ops( $args, $assoc_args ) {
+    foreach( ['retry', 'replay', 'discard'] as $flag ) {
+      if( isset($assoc_args[$flag]) ) {
+        $this->repair_outbox($flag, (string) $assoc_args[$flag], $assoc_args);
+        return;
+      }
+    }
+
+    if( isset($assoc_args['redeliver']) ) {
+      if( !isset($assoc_args['consumer']) ) {
+        \WP_CLI::error('--redeliver needs --consumer=<prefix>.');
+      }
+      [$handle] = $this->selected_consumers($assoc_args);
+      if( !\TangibleDDD\WordPress\Adapter\WpSchema::is_v10($handle->config()) ) {
+        \WP_CLI::error("Consumer '{$handle->prefix()}' has no delivery ledger (schema v10 not installed).");
+      }
+      [$subscriber, $event] = $this->delivery_pair('redeliver', (string) $assoc_args['redeliver']);
+      if( !\TangibleDDD\WordPress\Adapter\WpLedgeredDelivery::redeliver_exhausted($handle->config(), $subscriber, $event) ) {
+        \WP_CLI::error("No delivery out of attempts $subscriber @ $event for '{$handle->prefix()}', or its event was not kept.");
+      }
+      \WP_CLI::warning('What it did before it failed may run a second time.');
+      \WP_CLI::success("$subscriber runs again on the next queue run.");
+      return;
+    }
+
     if ( isset( $assoc_args['resume-stranded'] ) || isset( $assoc_args['fail-stranded'] ) ) {
       $resume = isset( $assoc_args['resume-stranded'] );
       $flag = $resume ? 'resume-stranded' : 'fail-stranded';
@@ -260,13 +305,7 @@ class DDD_Command {
       if ( ! \TangibleDDD\WordPress\Adapter\WpSchema::is_v10( $handle->config() ) ) {
         \WP_CLI::error( "Consumer '{$handle->prefix()}' has no delivery ledger (schema v10 not installed)." );
       }
-      $key = (string) $assoc_args['abandon'];
-      $at = strrpos( $key, '@' ); // subscriber ids may contain '@', event ids never do
-      if ( $at === false ) {
-        \WP_CLI::error( '--abandon takes <subscriber id>@<event id>.' );
-      }
-      $subscriber = trim( substr( $key, 0, $at ) );
-      $event = trim( substr( $key, $at + 1 ) );
+      [$subscriber, $event] = $this->delivery_pair('abandon', (string) $assoc_args['abandon']);
       ( new \TangibleDDD\WordPress\Adapter\WpDeliveryLedger( $handle->prefix() ) )->abandon( $subscriber, $event, 'abandoned by an operator (wp ddd ops --abandon)' )
         ? \WP_CLI::success( "Abandoned delivery $subscriber @ $event." )
         : \WP_CLI::error( "No failed delivery $subscriber @ $event for '{$handle->prefix()}'." );
@@ -325,6 +364,42 @@ class DDD_Command {
       $rows,
       [ 'layer', 'consumer', 'key', 'attempts', 'budget', 'last_error', 'first_seen', 'repair_actions' ]
     );
+  }
+
+  /** The outbox repairs, through the framework's own command bus as the dashboard's are, so each is audited. */
+  private function repair_outbox( string $flag, string $key, array $assoc_args ): void {
+    if( !isset($assoc_args['consumer']) ) {
+      \WP_CLI::error("--$flag needs --consumer=<prefix>.");
+    }
+    [$handle] = $this->selected_consumers($assoc_args);
+    $prefix = $handle->prefix();
+    try {
+      if( $flag === 'retry' ) {
+        $row = (new \TangibleDDD\WordPress\Adapter\WpdbOutboxAdministration($prefix))->row_id_of(trim($key))
+          ?? throw new \RuntimeException("no outbox row with this event id for '$prefix'");
+        (new \TangibleDDD\Application\Commands\RetryDeliveryCommand($prefix, $row))->send();
+      } else {
+        // The number alone, or the key as listed: `dlq#12 <event id>`.
+        if( preg_match('/^(?:dlq#)?(\d+)(?:\s|$)/', trim($key), $m) !== 1 ) {
+          throw new \RuntimeException('it takes a dead letter number');
+        }
+        $flag === 'replay'
+          ? (new \TangibleDDD\Application\Commands\ReplayDeadLetterCommand($prefix, (int) $m[1]))->send()
+          : (new \TangibleDDD\Application\Commands\DiscardDeadLetterCommand($prefix, (int) $m[1]))->send();
+      }
+    } catch( \Throwable $e ) {
+      \WP_CLI::error("--$flag=$key refused: " . $e->getMessage());
+    }
+    \WP_CLI::success($flag === 'discard' ? "Discarded $key." : "$key is relayed on the next relay tick.");
+  }
+
+  /** @return array{0: string, 1: string} subscriber id and event id of a pair as the list shows it */
+  private function delivery_pair( string $flag, string $key ): array {
+    $at = strrpos($key, '@'); // subscriber ids may contain '@', event ids never do
+    if( $at === false ) {
+      \WP_CLI::error("--$flag takes <subscriber id> @ <event id>.");
+    }
+    return [trim(substr($key, 0, $at)), trim(substr($key, $at + 1))];
   }
 
   /**

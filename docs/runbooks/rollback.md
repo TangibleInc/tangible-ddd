@@ -32,7 +32,7 @@ None of the following has a callback under 0.6. If any of it is still pending wh
    wp ddd ops
    ```
 
-   It lists the relay, delivery, wakeup and process layers of every consumer, with the repairs that apply. Repair or abandon what you can while 0.9 still runs it: `--rearm`, `--abandon`, `--resume-stranded`, `--fail-stranded` (`wp help ddd ops`).
+   It lists what needs attention in every consumer, with the repairs that apply. Repair or abandon what you can while 0.9 still runs it (`wp help ddd ops`).
 
 2. **Drain what only 0.9 can run.**
 

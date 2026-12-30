@@ -172,6 +172,30 @@ final class WpDeliveryLedger implements IDeliveryLedger {
   }
 
   /**
+   * Operator repair (`wp ddd ops --redeliver=<pair>`): an `exhausted` pair is
+   * `failed` again with none of its attempts spent, so its next redelivery
+   * runs it (WpLedgeredDelivery::redeliver_exhausted() schedules one).
+   *
+   * @return array<string, mixed>|null the redelivery args of the fact; null when the pair is not `exhausted`, or was stored without them
+   */
+  public function reopen(string $subscriberId, string $eventId): ?array {
+    $args = json_decode((string) $this->column('redelivery', $subscriberId, $eventId), true);
+    if (!is_array($args)) {
+      return null;
+    }
+    $db = self::db();
+    $n = $db->query($db->prepare(
+      "UPDATE `{$this->table()}` SET status = 'failed', attempts = 0, exhausted_at = NULL, updated_at = %s
+       WHERE subscriber_key = %s AND event_id = %s AND status = 'exhausted'",
+      $this->stamp(), sha1($subscriberId), $eventId
+    ));
+    if ($n === false) {
+      throw new \RuntimeException('Delivery ledger reopen failed: ' . (string) $db->last_error);
+    }
+    return (int) $n === 1 ? $args : null;
+  }
+
+  /**
    * The `failed` subscribers of one fact: subscriber id => attempts.
    *
    * @return array<string, int>
@@ -194,14 +218,15 @@ final class WpDeliveryLedger implements IDeliveryLedger {
 
   /**
    * Operator view rows: failed (still under budget or compensation pending)
-   * and exhausted pairs, newest first.
+   * and exhausted pairs, newest first. `redeliverable`: the fact is still
+   * stored with the pair.
    *
-   * @return list<array{subscriber_id: string, event_id: string, status: string, attempts: int, last_error: ?string, updated_at: string}>
+   * @return list<array{subscriber_id: string, event_id: string, status: string, attempts: int, last_error: ?string, updated_at: string, redeliverable: bool}>
    */
   public function problems(int $limit = 100): array {
     $db = self::db();
     $rows = $db->get_results($db->prepare(
-      "SELECT subscriber_id, event_id, status, attempts, last_error, updated_at FROM `{$this->table()}`
+      "SELECT subscriber_id, event_id, status, attempts, last_error, updated_at, redelivery IS NOT NULL AS redeliverable FROM `{$this->table()}`
        WHERE status IN ('failed', 'exhausted') ORDER BY updated_at DESC, id DESC LIMIT %d",
       max(0, $limit)
     ), ARRAY_A);
@@ -212,6 +237,7 @@ final class WpDeliveryLedger implements IDeliveryLedger {
       'attempts' => (int) $r['attempts'],
       'last_error' => $r['last_error'] === null ? null : (string) $r['last_error'],
       'updated_at' => (string) $r['updated_at'],
+      'redeliverable' => (bool) (int) $r['redeliverable'],
     ], is_array($rows) ? $rows : []);
   }
 

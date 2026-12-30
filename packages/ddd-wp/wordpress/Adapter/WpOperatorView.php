@@ -21,25 +21,28 @@ use TangibleDDD\Runtime\SystemClock;
  * Layers (the core `Runtime\Ops\Layer` values):
  * - relay:    DLQ rows (budget = max_attempts) and pending rows retrying;
  * - delivery: ledger pairs `failed` (repair `abandon`) or `exhausted`
- *             (budget WpLedgeredDelivery::budget(): 1 for a listener
- *             unless opted in, 5 for process ignition and resume);
+ *             (repair `redeliver`; budget WpLedgeredDelivery::budget(): 1
+ *             for a listener unless opted in, 5 for process ignition and
+ *             resume);
  * - wakeup:   intents that failed at least once or died while firing, and
  *             exhausted intents (budget 10, repair `rearm`);
  * - process:  stranded `scheduled`/`running` rows (a `running` one with
  *             repairs `resume-stranded`, `fail-stranded`) and quarantined
  *             rows;
+ * - workflow: work items past their retries and failed workflows (no repair:
+ *             the library has no command that runs one again);
  * - effect:   external effects performed more than five minutes ago and not
  *             recorded (UnrecordedEffects, repair `invalidate`).
  *
  * Schema v10 only for the delivery, wakeup and process layers, v14 for
- * effects; the relay layer works on the 0.6 schema too. Rows are plain arrays with the
- * OperatorItem fields (layer, consumer, key, attempts, budget, last_error,
+ * effects; the relay and workflow layers work on the 0.6 schema too. Rows are
+ * plain arrays with the OperatorItem fields (layer, consumer, key, attempts, budget, last_error,
  * first_seen, repair_actions) until core's IOperatorView lands
  * (change request WP8-2).
  */
 final class WpOperatorView {
 
-  public const LAYERS = ['relay', 'delivery', 'wakeup', 'process', 'effect'];
+  public const LAYERS = ['relay', 'delivery', 'wakeup', 'process', 'workflow', 'effect'];
 
   /** Repairs of a stranded `running` row: the `wp ddd ops` flags that dispatch them (WP8-10). */
   public const STRANDED_REPAIRS = ['resume-stranded', 'fail-stranded'];
@@ -96,8 +99,12 @@ final class WpOperatorView {
       // A failed pair is redelivered on its own (`{prefix}_ddd_redeliver`,
       // restored by the relay tick when lost) until its budget is spent, an
       // unbound subscriber included; `abandon` ends it at once. An exhausted
-      // pair is terminal.
-      $r['status'] === 'failed' ? ['abandon'] : [],
+      // pair stays as it is until an operator redelivers it.
+      match (true) {
+        $r['status'] === 'failed' => ['abandon'],
+        $r['redeliverable'] => ['redeliver'],
+        default => [],
+      },
     ), (new WpDeliveryLedger($this->config->prefix(), $this->clock))->problems($limit));
   }
 
@@ -153,6 +160,32 @@ final class WpOperatorView {
       $limit
     )) as $r) {
       $out[] = $this->item('process', "#{$r->id} {$r->process_class} (quarantined)", 0, 0, $r->quarantine_reason, (string) $r->updated_at, []);
+    }
+    return $out;
+  }
+
+  /**
+   * Work items past their retries, then failed workflows, oldest first: the
+   * keys and texts of ddd-symfony's DbalWorkflowOperatorSource. An item shows
+   * no budget: its handler sets $max_retries, and a run does not say which
+   * handler it has.
+   */
+  private function workflow(int $limit): array {
+    $db = self::db();
+    $out = [];
+    foreach ((array) $db->get_results($db->prepare(
+      "SELECT workflow_id, behaviour_idx, phase, item_key, attempts, last_error, updated_at FROM `{$this->config->table('behaviour_workflow_items')}`
+       WHERE status = 'failed' ORDER BY updated_at, id LIMIT %d",
+      $limit
+    )) as $r) {
+      $out[] = $this->item('workflow', "item:{$r->workflow_id}:{$r->behaviour_idx}:{$r->phase}:{$r->item_key}", (int) $r->attempts, 0, $r->last_error, (string) $r->updated_at, []);
+    }
+    foreach ((array) $db->get_results($db->prepare(
+      "SELECT id, ref_type, ref_id, current_idx, current_phase, updated_at FROM `{$this->config->table('behaviour_workflows')}`
+       WHERE is_failed = 1 ORDER BY updated_at, id LIMIT %d",
+      $limit
+    )) as $r) {
+      $out[] = $this->item('workflow', "workflow:{$r->id}", 0, 0, "workflow failed at step {$r->current_idx} phase {$r->current_phase} ({$r->ref_type} #{$r->ref_id})", (string) $r->updated_at, []);
     }
     return $out;
   }

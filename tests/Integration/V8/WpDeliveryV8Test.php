@@ -220,7 +220,7 @@ final class WpDeliveryV8Test extends V8TestCase {
     self::assertTrue($this->ledger()->abandon($a, self::EVENT_ID, 'abandoned by operator'));
     self::assertTrue($this->ledger()->exhausted($a, self::EVENT_ID));
     self::assertSame('abandoned by operator', $this->ledger()->last_error($a, self::EVENT_ID));
-    self::assertSame([], $view->list('delivery')[0]['repair_actions'], 'an exhausted pair is terminal');
+    self::assertSame(['redeliver'], $view->list('delivery')[0]['repair_actions'], 'it stays ended until an operator redelivers it');
 
     // Its pending redelivery now skips it.
     [$action] = $this->pendingActions('ddd8it_ddd_redeliver');
