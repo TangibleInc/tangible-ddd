@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace TangibleDDD\WordPress\Adapter;
 
-use TangibleDDD\Application\BehaviourWorkflows\WorkflowHandler;
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Infra\Persistence\ProcessRepository;
 use TangibleDDD\Runtime\Effects\UnrecordedEffects;
@@ -167,7 +166,9 @@ final class WpOperatorView {
 
   /**
    * Work items past their retries, then failed workflows, oldest first: the
-   * keys and texts of ddd-symfony's DbalWorkflowOperatorSource.
+   * keys and texts of ddd-symfony's DbalWorkflowOperatorSource. An item shows
+   * no budget: its handler sets $max_retries, and a run does not say which
+   * handler it has.
    */
   private function workflow(int $limit): array {
     $db = self::db();
@@ -177,7 +178,7 @@ final class WpOperatorView {
        WHERE status = 'failed' ORDER BY updated_at, id LIMIT %d",
       $limit
     )) as $r) {
-      $out[] = $this->item('workflow', "item:{$r->workflow_id}:{$r->behaviour_idx}:{$r->phase}:{$r->item_key}", (int) $r->attempts, WorkflowHandler::$max_retries, $r->last_error, (string) $r->updated_at, []);
+      $out[] = $this->item('workflow', "item:{$r->workflow_id}:{$r->behaviour_idx}:{$r->phase}:{$r->item_key}", (int) $r->attempts, 0, $r->last_error, (string) $r->updated_at, []);
     }
     foreach ((array) $db->get_results($db->prepare(
       "SELECT id, ref_type, ref_id, current_idx, current_phase, updated_at FROM `{$this->config->table('behaviour_workflows')}`

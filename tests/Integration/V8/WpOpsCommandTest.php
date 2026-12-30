@@ -191,8 +191,8 @@ final class WpOpsCommandTest extends V8TestCase {
     $rows = $this->ops(['layer' => 'workflow']);
 
     self::assertSame(
-      [['item:1:2:1:user:1', 3, 'no such user', ''], ['workflow:1', 0, 'workflow failed at step 2 phase 1 (order #71)', '']],
-      array_map(static fn (array $r) => [$r['key'], $r['attempts'], $r['last_error'], $r['repair_actions']], $rows),
+      [['item:1:2:1:user:1', 3, 0, 'no such user', ''], ['workflow:1', 0, 0, 'workflow failed at step 2 phase 1 (order #71)', '']],
+      array_map(static fn (array $r) => [$r['key'], $r['attempts'], $r['budget'], $r['last_error'], $r['repair_actions']], $rows),
     );
   }
 }
