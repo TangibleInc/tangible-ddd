@@ -36,7 +36,7 @@ env:
 jobs:
   split:
     name: split ${{ matrix.package }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -48,7 +48,7 @@ jobs:
           - prefix: packages/ddd-wp
             package: tangible/ddd-wp
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
           # splitsh-lite walks the whole history of the prefix.
