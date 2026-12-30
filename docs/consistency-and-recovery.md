@@ -127,7 +127,7 @@ outcome if both reach the provider.
 **Framework.** On hosts with `EffectMiddleware`, a journal lookup precedes
 `perform()`. The journal stores the result before transactional `record()`.
 On WordPress a named lock per key keeps a second worker out from the lookup
-until the recording has committed ([ADR 0031](adr/0031-one-worker-at-a-time-performs-an-effect-on-wordpress.md)).
+until the recording has committed (ADR 0031).
 On Symfony and plain PHP there is no such lock: two workers can both miss
 before either stores. On every host the result stored first is kept and
 recorded, and a late one is logged.
