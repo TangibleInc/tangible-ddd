@@ -93,10 +93,9 @@ final class SelfExecutingCommandMiddleware implements Middleware {
       );
     }
 
-    // Explicit though a no-op in PHP 8.1+: protected handle() is reachable
-    // here and only here — no public escape hatch for manual callers.
-    $method->setAccessible(true);
-
+    // Reflection invokes the protected handle(). This is the only place that
+    // reaches it: there is no public escape hatch for manual callers.
+    //
     // Propagate whatever handle() returns — a command's receipt (void →
     // null), a query's read result.
     return $method->invokeArgs($command, $args);

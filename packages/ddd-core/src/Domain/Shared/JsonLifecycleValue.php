@@ -111,7 +111,6 @@ abstract class JsonLifecycleValue implements IJsonSerializable {
         continue;
       }
 
-      $property->setAccessible(true);
       if (is_array($init_state)) {
         if (!array_key_exists($name, $init_state)) {
           $init_state[$name] = $property->getValue($instance);
