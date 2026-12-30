@@ -51,7 +51,7 @@ Wave 4 adds cases of its own, so a host class written for wave 3 runs unchanged 
 | Case | Ids | Needs | Hosts (wave 4) |
 |---|---|---|---|
 | `AlarmScenarios` | `process.alarm-long` | ProcessHost | mem, pdo, wp, sf |
-| `AwaitScenarios` | `process.await-keyed-precheck`, `process.await-any-cancellation`, `process.await-all-dynamic` (CR-W4C4-1, D3) | ProcessHost | mem, pdo, sf (wp `-`) |
+| `AwaitScenarios` | `process.await-keyed-precheck`, `process.await-any-cancellation`, `process.await-all-dynamic` (CR-W4C4-1, D3) | ProcessHost | mem, pdo, sf, wp |
 | `CodecScenarios` | `codec.large-payload` | HostFixture | mem, pdo, wp, sf |
 | `DecodeScenarios` | `decode.unknown-class` | ProcessHost + ProcessDecodeFaults | mem, pdo, wp, sf |
 | `EffectScenarios` | `effect.journal-reuse` (D1) | EffectHost | mem, pdo, sf |

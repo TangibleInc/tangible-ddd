@@ -969,3 +969,7 @@ arrives on the next request, through the existing migration trigger.
   `--discard` and `--redeliver` are new. It also lists failed workflows and
   their failed items, so a site that had them all along shows more rows than
   before.
+- **Long processes on WordPress may use `AwaitEvent::keyed()`, `AwaitAny`,
+  `AwaitAll::keyed()` and `IPrecheckAwait`.** They worked before, but the
+  README said that they were not supported. The conformance suite now runs
+  them there.

@@ -167,15 +167,30 @@ What 0.9 guarantees on WordPress:
 
 ### Awaits and alarms
 
-On WordPress, use these:
+A step of a process can wait for:
 
-- `AwaitEvent`, unkeyed, matched by criteria;
-- `AwaitAll` with a key extractor;
-- `timeout_seconds` on either of them. The timeout is a durable intent with an absolute due time. It is projected to Action Scheduler on the 0.6 hooks with the 0.6 arguments, and a relay tick re-projects it if its action goes missing.
+- **one event**: `new AwaitEvent($class, $criteria)`, or `AwaitEvent::keyed($class, $key)` for the one event that carries this key;
+- **whichever comes first**: `AwaitAny::of(...)`, with `cancelled_by(...)` for an event that ends and compensates the process instead;
+- **all of a set**: `AwaitAll` with a key extractor, or `AwaitAll::keyed($class, $keys, $timeout_seconds)` for keys the step works out itself;
+- **time alone**: `AwaitAlarm::at()` and `AwaitAlarm::after()`.
 
-`AwaitAlarm::at()` and `AwaitAlarm::after()` (no fact, just time) also run on WordPress, but a 0.6 winner cannot decode them. Avoid them while a rollback to 0.6 is still possible.
+```php
+#[Awaits(PaymentReceived::class)]
+#[Awaits(OrderCancelled::class)]
+final class FulfilOrder extends LongProcess {
+  // constructor with $order_id, and the steps after this one
 
-The D3 awaits are not supported for processes on WordPress: `AwaitEvent::keyed()`, `AwaitAny`, `AwaitAll::keyed()` and `IPrecheckAwait`. Their conformance cells are `-` on wp, and a 0.6 winner could not decode their state. They run on Symfony and plain PHP. A workflow that waits (below) may use `keyed()` and `AwaitAny` on WordPress too.
+  protected function await_payment(): Result {
+    return new Result(await: AwaitAny::of(AwaitEvent::keyed(PaymentReceived::class, "order:{$this->order_id}"))
+      ->cancelled_by(AwaitEvent::keyed(OrderCancelled::class, "order:{$this->order_id}"))
+      ->within(3 * DAY_IN_SECONDS));
+  }
+}
+```
+
+A keyed event implements `Domain\Events\IAwaitKeyed` and returns its key from `await_key()`. Every awaited class needs its `#[Awaits]`. When the answer may already exist, implement `IPrecheckAwait` on the process: it is asked once the wait is stored, so an answer that came just before is not missed.
+
+A timeout is a durable intent with an absolute due time. It is projected to Action Scheduler, and a relay tick re-projects it if its action goes missing. On WordPress an event loads every process that waits for its class and then compares the keys, so the cost of an event grows with the number of processes that wait for that class.
 
 ### Workflows
 

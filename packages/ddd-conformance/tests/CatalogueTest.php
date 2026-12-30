@@ -94,8 +94,8 @@ final class CatalogueTest extends TestCase {
       'effect.journal-reuse', ...self::D3_IDS,
     ],
     'pdo' => ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class', 'effect.journal-reuse', ...self::D3_IDS],
-    // wp's effect journal came after wave 4 (ADR 0031).
-    'wp' => ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class', 'effect.journal-reuse'],
+    // wp's effect journal came after wave 4 (ADR 0031), and its await scenarios were first run after 0.9.7.
+    'wp' => ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class', 'effect.journal-reuse', ...self::D3_IDS],
     'sf' => [
       'process.alarm-long', 'workflow.fact-ignition-once', 'codec.large-payload', 'decode.unknown-class',
       'effect.journal-reuse', 'wakeup.post-commit', ...self::D3_IDS,
@@ -122,7 +122,7 @@ final class CatalogueTest extends TestCase {
   public function test_the_catalogue_has_the_44_register_ids_the_3_d3_ids_and_the_wave_5_ids(): void {
     self::assertCount(44 + count(self::D3_IDS) + count(self::WAVE_5), ScenarioCatalogue::WAVES);
     foreach (self::D3_IDS as $id) {
-      self::assertSame([4, 4, null, 4], ScenarioCatalogue::WAVES[$id], "$id: mem 4, pdo 4, wp -, sf 4 (CR-W4C4-1)");
+      self::assertSame([4, 4, 4, 4], ScenarioCatalogue::WAVES[$id], "$id: wave 4 on every host (CR-W4C4-1)");
     }
     foreach (self::WAVE_5 as $id => $waves) {
       self::assertSame($waves, ScenarioCatalogue::WAVES[$id] ?? null, "$id (CR-W5C5-1)");
@@ -130,7 +130,7 @@ final class CatalogueTest extends TestCase {
   }
 
   public function test_wave_4_lists_match_register_section_8_exactly(): void {
-    $counts = ['mem' => 8, 'pdo' => 7, 'wp' => 4, 'sf' => 9];
+    $counts = ['mem' => 8, 'pdo' => 7, 'wp' => 7, 'sf' => 9];
     foreach (self::WAVE_4 as $host => $ids) {
       self::assertCount($counts[$host], $ids);
       self::assertEqualsCanonicalizing($ids, ScenarioCatalogue::first_due_at($host, 4), "$host wave 4");

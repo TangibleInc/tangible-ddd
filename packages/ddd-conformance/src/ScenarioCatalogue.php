@@ -61,9 +61,9 @@ final class ScenarioCatalogue {
     'process.start-from-web'                  => [null, null, null, 3],
     'process.alarm-long'                      => [4, 4, 4, 4],
     // CR-W4C4-1: D3 for TXP process-kernel
-    'process.await-keyed-precheck'            => [4, 4, null, 4],
-    'process.await-any-cancellation'          => [4, 4, null, 4],
-    'process.await-all-dynamic'               => [4, 4, null, 4],
+    'process.await-keyed-precheck'            => [4, 4, 4, 4],
+    'process.await-any-cancellation'          => [4, 4, 4, 4],
+    'process.await-all-dynamic'               => [4, 4, 4, 4],
     'workflow.fact-ignition-once'             => [4, null, null, 4],
     'worker.no-leak'                          => [1, 3, 3, 2],
     'audit.sink-fails'                        => [2, 3, 2, 3],
