@@ -29,9 +29,9 @@ use TangibleDDD\Runtime\NestedTransactionRejected;
  *   not the global one is a session of its own and counts its own.
  *   begin() inside an open transaction throws NestedTransactionRejected:
  *   MySQL would otherwise commit it implicitly. Transactions opened with a
- *   raw `START TRANSACTION` are invisible. When the connection is lost while
- *   a transaction is open, the next statement or commit() throws
- *   TransactionFailed (WpdbConnectionWatch).
+ *   raw `START TRANSACTION` are invisible. After a lost connection or an
+ *   ignored deadlock, the next statement or commit() throws
+ *   TransactionFailed (WpdbTransactionWatch).
  *
  * The wpdb is read from the global per call unless one is injected, so a
  * late `$wpdb` swap is honoured, as the stores did before.
@@ -91,19 +91,18 @@ final class WpdbHostConnection implements IHostConnection {
       throw new NestedTransactionRejected('A WordPress transaction is already open on this request; begin() does not nest.');
     }
     $db = $this->db();
-    if ($db->query('START TRANSACTION') === false) {
+    if (!WpdbTransactionWatch::begin($db)) {
       throw $this->failure($db, 'START TRANSACTION');
     }
     $this->is_global() ? WpdbTransactionDepth::enter() : $this->own_depth++;
-    WpdbConnectionWatch::start($db);
   }
 
   public function commit(): void {
-    $this->end('COMMIT', WpdbConnectionWatch::commit(...));
+    $this->end('COMMIT', WpdbTransactionWatch::commit(...));
   }
 
   public function rollback(): void {
-    $this->end('ROLLBACK', static fn (\wpdb $db): bool => WpdbConnectionWatch::stop($db) || $db->query('ROLLBACK') !== false);
+    $this->end('ROLLBACK', static fn (\wpdb $db): bool => WpdbTransactionWatch::stop($db) || $db->query('ROLLBACK') !== false);
   }
 
   public function in_transaction(): bool {

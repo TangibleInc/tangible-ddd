@@ -19,8 +19,9 @@ use wpdb;
  * - START TRANSACTION, COMMIT and ROLLBACK results are checked: `false`
  *   from wpdb::query() throws TransactionFailed carrying `$wpdb->last_error`
  *   (a failed COMMIT is followed by a best-effort ROLLBACK).
- * - A connection lost on the way fails the transaction with
- *   TransactionFailed; wpdb would reconnect silently (WpdbConnectionWatch).
+ * - A lost connection or an ignored deadlock on the way fails the
+ *   transaction with TransactionFailed, its code the MySQL error; wpdb hides
+ *   both (WpdbTransactionWatch).
  * - When $work throws: ROLLBACK, then the ORIGINAL exception is rethrown; a
  *   failed ROLLBACK is logged as a secondary and never replaces it.
  * - Nesting (counted per request with UncheckedWpdbTransactionBoundary, see
@@ -49,15 +50,16 @@ final class WpdbTransactionBoundary implements ITransactionBoundary {
     }
 
     $db = $this->db();
-    $this->checked($db, 'START TRANSACTION');
+    if (!WpdbTransactionWatch::begin($db)) {
+      throw $this->failure($db, 'START TRANSACTION');
+    }
     WpdbTransactionDepth::enter();
-    WpdbConnectionWatch::start($db);
 
     try {
       $result = $work();
     } catch (Throwable $original) {
       WpdbTransactionDepth::leave();
-      if (!WpdbConnectionWatch::stop($db) && $db->query('ROLLBACK') === false) {
+      if (!WpdbTransactionWatch::stop($db) && $db->query('ROLLBACK') === false) {
         Log::write(null, sprintf(
           '[ddd tx] ROLLBACK failed (%s) while handling %s: %s',
           (string) $db->last_error, get_class($original), $original->getMessage()
@@ -67,7 +69,7 @@ final class WpdbTransactionBoundary implements ITransactionBoundary {
     }
 
     WpdbTransactionDepth::leave();
-    if (!WpdbConnectionWatch::commit($db)) {
+    if (!WpdbTransactionWatch::commit($db)) {
       $error = (string) $db->last_error;
       $db->query('ROLLBACK');
       throw new TransactionFailed('COMMIT failed: ' . $error, 0, new \RuntimeException($error));
@@ -105,9 +107,13 @@ final class WpdbTransactionBoundary implements ITransactionBoundary {
 
   private function checked(wpdb $db, string $sql): void {
     if ($db->query($sql) === false) {
-      $error = (string) $db->last_error;
-      throw new TransactionFailed("$sql failed: " . ($error !== '' ? $error : 'wpdb::query() returned false'), 0, new \RuntimeException($error));
+      throw $this->failure($db, $sql);
     }
+  }
+
+  private function failure(wpdb $db, string $sql): TransactionFailed {
+    $error = (string) $db->last_error;
+    return new TransactionFailed("$sql failed: " . ($error !== '' ? $error : 'wpdb::query() returned false'), 0, new \RuntimeException($error));
   }
 
   private function db(): wpdb {

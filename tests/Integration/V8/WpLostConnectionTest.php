@@ -7,7 +7,7 @@ namespace TangibleDDD\Tests\Integration\V8;
 use PHPUnit\Framework\Attributes\DataProvider;
 use TangibleDDD\Runtime\TransactionFailed;
 use TangibleDDD\WordPress\Adapter\UncheckedWpdbTransactionBoundary;
-use TangibleDDD\WordPress\Adapter\WpdbConnectionWatch;
+use TangibleDDD\WordPress\Adapter\WpdbTransactionWatch;
 use TangibleDDD\WordPress\Adapter\WpdbHostConnection;
 use TangibleDDD\WordPress\Adapter\WpdbTransactionBoundary;
 
@@ -82,9 +82,10 @@ final class WpLostConnectionTest extends V8TestCase {
 
   /** @param \Closure(callable): mixed $transaction */
   private function assert_usable(\Closure $transaction): void {
+    self::assertFalse(doing_filter('query'), 'the throw left no filter behind on the stack of WordPress');
     self::assertSame('1', $this->wpdb->get_var('SELECT @@SESSION.autocommit'));
-    self::assertFalse(has_filter('query', [WpdbConnectionWatch::class, 'before_query']));
-    self::assertFalse(has_filter('incompatible_sql_modes', [WpdbConnectionWatch::class, 'on_connect']));
+    self::assertFalse(has_filter('query', [WpdbTransactionWatch::class, 'before_query']));
+    self::assertFalse(has_filter('incompatible_sql_modes', [WpdbTransactionWatch::class, 'on_connect']));
     $transaction(fn () => $this->write('next'));
     self::assertSame(['next'], $this->saved());
   }
@@ -247,9 +248,9 @@ final class WpLostConnectionTest extends V8TestCase {
 
   /** WordPress asks for `incompatible_sql_modes` when any wpdb connects, and not at all when the server's sql_mode is empty. */
   public function test_a_server_without_an_sql_mode_is_asked_before_each_statement(): void {
-    $announces = new \ReflectionProperty(WpdbConnectionWatch::class, 'announces');
+    $announces = new \ReflectionProperty(WpdbTransactionWatch::class, 'announces');
     $before = $announces->getValue();
-    $announces->setValue(null, [mysqli_get_host_info($this->wpdb->dbh) => false]);
+    $announces->setValue(null, [DB_HOST => false]);
     try {
       $failure = $this->failure(fn () => (new WpdbTransactionBoundary())->run(function (): void {
         remove_all_filters('incompatible_sql_modes');
@@ -278,16 +279,143 @@ final class WpLostConnectionTest extends V8TestCase {
     self::assertSame(['one', 'two'], $this->saved());
   }
 
-  /** A db.php that manages several connections changes the handle as it likes. */
-  public function test_a_wpdb_that_connects_in_its_own_way_is_left_alone(): void {
-    $own = new class(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST) extends \wpdb {
+  /** A db.php can wrap db_connect() without changing it, as W3 Total Cache does. */
+  public function test_a_wpdb_that_wraps_db_connect_is_covered(): void {
+    $plain = $this->wpdb;
+    $this->wpdb = new class(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST) extends \wpdb {
       public function db_connect($allow_bail = true) {
         return parent::db_connect($allow_bail);
       }
     };
-    (new WpdbTransactionBoundary(wpdb: $own))->run(static function (): void {
-      self::assertFalse(has_filter('query', [WpdbConnectionWatch::class, 'before_query']));
+    try {
+      $failure = $this->failure(fn () => (new WpdbTransactionBoundary(wpdb: $this->wpdb))->run(function (): void {
+        $this->write('before');
+        $this->cut();
+        $this->write('after');
+      }));
+    } finally {
+      $this->wpdb->close();
+      $this->wpdb = $plain;
+    }
+
+    self::assertInstanceOf(TransactionFailed::class, $failure);
+    self::assertSame([], $this->saved());
+  }
+
+  /** A db.php that reads from a replica changes the handle between statements. */
+  public function test_a_statement_on_another_handle_does_not_fail_the_transaction(): void {
+    $primary = $this->wpdb->dbh;
+    $replica = $this->another();
+    (new WpdbTransactionBoundary())->run(function () use ($primary, $replica): void {
+      $this->write('one');
+      $this->wpdb->dbh = $replica->dbh;
+      self::assertSame('1', $this->wpdb->get_var('SELECT 1'));
+      $this->wpdb->dbh = $primary;
+      $this->write('two');
     });
-    $own->close();
+    $replica->close();
+
+    self::assertSame(['one', 'two'], $this->saved());
+  }
+
+  public function test_the_transaction_of_another_connection_can_still_end(): void {
+    $other = new WpdbHostConnection($this->another());
+    $insert = fn (string $step) => $other->execute("INSERT INTO `{$this->table('lost')}` VALUES (?)", [$step]);
+    $failure = $this->failure(fn () => (new UncheckedWpdbTransactionBoundary($this->wpdb))->run(function () use ($other, $insert): void {
+      $other->begin();
+      $insert('kept');
+      $this->cut();
+      $this->failure(fn () => $this->write('after'));
+      $this->failure(fn () => $this->write('later'));
+      $insert('kept too');
+      $other->commit();
+      $other->begin();
+      $insert('undone');
+      $other->rollback();
+    }));
+
+    self::assertInstanceOf(TransactionFailed::class, $failure);
+    self::assertSame(['kept', 'kept too'], $this->saved());
+  }
+
+  /** MySQL has rolled back the whole transaction, not the one statement that returns false. */
+  #[DataProvider('transactions')]
+  public function test_a_deadlock_nobody_looked_at_fails_the_transaction(\Closure $transaction): void {
+    $rows = $this->table('dead');
+    $this->wpdb->query("CREATE TABLE `$rows` (id INT PRIMARY KEY, v INT NOT NULL) ENGINE=InnoDB");
+    $this->wpdb->query("INSERT INTO `$rows` VALUES (1, 0), (2, 0)");
+    $other = $this->another()->dbh;
+    $suppressed = $this->wpdb->suppress_errors(true);
+    $failure = $this->failure(fn () => $transaction(function () use ($rows, $other): void {
+      $this->write('before');
+      $this->wpdb->query("UPDATE `$rows` SET v = 1 WHERE id = 1");
+      mysqli_query($other, 'START TRANSACTION');
+      for ($i = 10; $i < 60; $i++) { // the transaction that changed less is the victim
+        mysqli_query($other, "INSERT INTO `$rows` VALUES ($i, 0)");
+      }
+      mysqli_query($other, "UPDATE `$rows` SET v = 2 WHERE id = 2");
+      mysqli_query($other, "UPDATE `$rows` SET v = 2 WHERE id = 1", MYSQLI_ASYNC);
+      usleep(300000);
+      $this->noted = $this->wpdb->query("UPDATE `$rows` SET v = 1 WHERE id = 2");
+      $this->write('after');
+    }));
+    $this->wpdb->suppress_errors($suppressed);
+    mysqli_reap_async_query($other);
+    mysqli_query($other, 'ROLLBACK');
+    mysqli_close($other);
+
+    self::assertFalse($this->noted, 'the deadlock');
+    self::assertInstanceOf(TransactionFailed::class, $failure);
+    self::assertSame(1213, $failure->getCode());
+    self::assertSame([], $this->saved());
+    $this->assert_usable($transaction);
+  }
+
+  /** PHP 8.4 reports a session that MySQL ended for inactivity as 4031, for which wpdb does not reconnect. */
+  #[DataProvider('transactions')]
+  public function test_a_session_ended_before_the_transaction_is_replaced(\Closure $transaction): void {
+    $ended = static function (string $sql) use (&$ended): string {
+      if ($sql !== 'START TRANSACTION') {
+        return $sql;
+      }
+      remove_filter('query', $ended);
+      return "SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 4031, MESSAGE_TEXT = 'disconnected because of inactivity'";
+    };
+    add_filter('query', $ended);
+    $suppressed = $this->wpdb->suppress_errors(true);
+    $transaction(fn () => $this->write('one'));
+    $this->failure(fn () => $transaction(function (): void {
+      $this->write('undone');
+      throw new \DomainException('business');
+    }));
+    $this->wpdb->suppress_errors($suppressed);
+
+    self::assertSame(['one'], $this->saved());
+  }
+
+  public function test_the_command_bus_does_not_ignore_a_refused_commit(): void {
+    $refused = static fn (string $sql): string => $sql === 'COMMIT' ? "SIGNAL SQLSTATE '70100' SET MYSQL_ERRNO = 1317, MESSAGE_TEXT = 'Query execution was interrupted'" : $sql;
+    add_filter('query', $refused);
+    $suppressed = $this->wpdb->suppress_errors(true);
+    $failure = $this->failure(fn () => (new UncheckedWpdbTransactionBoundary($this->wpdb))->run(fn () => $this->write('before')));
+    $this->wpdb->suppress_errors($suppressed);
+    remove_filter('query', $refused);
+
+    self::assertInstanceOf(TransactionFailed::class, $failure);
+    self::assertStringContainsString('interrupted', $failure->getMessage());
+    self::assertSame([], $this->saved());
+    $this->assert_usable((new UncheckedWpdbTransactionBoundary($this->wpdb))->run(...));
+  }
+
+  public function test_a_handle_closed_by_the_work_is_a_loss(): void {
+    $failure = $this->failure(fn () => (new WpdbTransactionBoundary())->run(function (): void {
+      $this->write('before');
+      mysqli_close($this->wpdb->dbh);
+    }));
+    $this->wpdb->db_connect(); // wpdb cannot use a closed handle, with or without a transaction
+
+    self::assertInstanceOf(TransactionFailed::class, $failure);
+    self::assertSame([], $this->saved());
+    $this->assert_usable((new WpdbTransactionBoundary())->run(...));
   }
 }
