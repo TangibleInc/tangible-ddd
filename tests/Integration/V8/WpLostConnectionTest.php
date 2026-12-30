@@ -302,6 +302,65 @@ final class WpLostConnectionTest extends V8TestCase {
     self::assertSame([], $this->saved());
   }
 
+  /** HyperDB has a query() and a db_connect() of its own. The repeated statement cannot be stopped there, the rest can. */
+  public function test_a_wpdb_with_its_own_query_stops_after_the_statement_that_met_the_loss(): void {
+    $plain = $this->wpdb;
+    $this->wpdb = new class(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST) extends \wpdb {
+      public function query($query) {
+        $query = apply_filters('query', $query);
+        $done = @mysqli_query($this->dbh, $query);
+        if (mysqli_errno($this->dbh) === 2006) {
+          $this->dbh = (new \wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST))->dbh;
+          $done = mysqli_query($this->dbh, $query);
+        }
+        return $done === false ? false : 1;
+      }
+    };
+    $insert = fn (string $step) => $this->wpdb->query("INSERT INTO `{$this->table('lost')}` VALUES ('$step')");
+    try {
+      $failure = $this->failure(fn () => (new WpdbTransactionBoundary(wpdb: $this->wpdb))->run(function () use ($insert): void {
+        $insert('before');
+        $this->cut();
+        $insert('after');
+        $insert('later');
+      }));
+    } finally {
+      $this->wpdb->close();
+      $this->wpdb = $plain;
+    }
+
+    self::assertInstanceOf(TransactionFailed::class, $failure);
+    self::assertSame(['after'], $this->saved());
+  }
+
+  /** MariaDB 11.6 and newer: a row that has changed since the transaction read it (innodb_snapshot_isolation). */
+  public function test_a_changed_row_that_ended_the_transaction_is_not_ignored(): void {
+    $suppressed = $this->wpdb->suppress_errors(true);
+    $failure = $this->failure(fn () => (new WpdbTransactionBoundary())->run(function (): void {
+      $this->write('before');
+      $this->wpdb->query("SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1020, MESSAGE_TEXT = 'Record has changed since last read'");
+      $this->write('after');
+    }));
+    $this->wpdb->suppress_errors($suppressed);
+
+    self::assertInstanceOf(TransactionFailed::class, $failure);
+    self::assertSame(1020, $failure->getCode());
+    self::assertSame([], $this->saved());
+  }
+
+  public function test_the_command_bus_does_not_run_without_its_transaction(): void {
+    $refused = static fn (string $sql): string => $sql === 'START TRANSACTION' ? "SIGNAL SQLSTATE '08S01' SET MYSQL_ERRNO = 1053, MESSAGE_TEXT = 'Server shutdown in progress'" : $sql;
+    add_filter('query', $refused);
+    $suppressed = $this->wpdb->suppress_errors(true);
+    $failure = $this->failure(fn () => (new UncheckedWpdbTransactionBoundary($this->wpdb))->run(fn () => $this->write('unprotected')));
+    $this->wpdb->suppress_errors($suppressed);
+    remove_filter('query', $refused);
+
+    self::assertInstanceOf(TransactionFailed::class, $failure);
+    self::assertSame([], $this->saved());
+    $this->assert_usable((new UncheckedWpdbTransactionBoundary($this->wpdb))->run(...));
+  }
+
   /** A db.php that reads from a replica changes the handle between statements. */
   public function test_a_statement_on_another_handle_does_not_fail_the_transaction(): void {
     $primary = $this->wpdb->dbh;

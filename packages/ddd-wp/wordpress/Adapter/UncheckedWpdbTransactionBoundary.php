@@ -17,7 +17,7 @@ use wpdb;
  * - START TRANSACTION / COMMIT results are NOT checked (0.6
  *   TransactionMiddleware.php:39,43), with one exception since 0.9.8: on a
  *   MySQL connection, a transaction that MySQL ended by itself
- *   (WpdbTransactionWatch) and a refused COMMIT throw TransactionFailed,
+ *   (WpdbTransactionWatch) and a refused START or COMMIT throw TransactionFailed,
  *   where 0.6 reported success with half or nothing of the command saved;
  * - on a throw it issues ROLLBACK, ignores any rollback error, and rethrows
  *   the original;
@@ -42,6 +42,9 @@ final class UncheckedWpdbTransactionBoundary implements ITransactionBoundary {
     $open = false;
     try {
       $open = WpdbTransactionWatch::begin($this->wpdb);
+      if (!$open && ($this->wpdb->dbh ?? null) instanceof \mysqli) {
+        throw new TransactionFailed('START TRANSACTION failed: ' . $this->wpdb->last_error);
+      }
 
       $result = $work();
 

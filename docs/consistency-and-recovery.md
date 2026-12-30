@@ -93,8 +93,9 @@ and exhausted retries separately.
 **Guarantee.** All of a transaction is saved, or none of it.
 
 **Framework.** MySQL rolls back the whole transaction when the connection is
-lost and when it picks the transaction as the victim of a deadlock. `$wpdb`
-hides both: it reconnects and repeats the statement, or returns `false`.
+lost and when it picks the transaction as the victim of a deadlock. MariaDB
+from 11.6 on also does so when a row has changed since it was read. `$wpdb`
+hides it: it reconnects and repeats the statement, or returns `false`.
 Without a check the rest of the work would be saved without its beginning. A
 transaction opened by the framework on WordPress throws `TransactionFailed`
 instead, at the next statement or at the commit, with the MySQL error as its
@@ -102,16 +103,20 @@ code: 1213 for a deadlock. Work that catches the exception still fails.
 
 Not covered:
 
-- a transaction opened with a raw `START TRANSACTION`, or one that such a
-  statement ends;
+- a transaction opened with a raw `START TRANSACTION`;
+- a statement that commits what came before it: another `START TRANSACTION`,
+  `CREATE TABLE`, `ALTER TABLE` and the like;
 - a `db.php` drop-in that does not connect through `wpdb::db_connect()`, such
-  as HyperDB. The command fails, but the statement that met the loss is saved;
+  as HyperDB, and a clone of `$wpdb`. The command fails, but what they write
+  after the loss can be saved;
+- a lock wait timeout on a server with `innodb_rollback_on_timeout`;
+- an ignored deadlock that `$wpdb->check_connection()` has cleared;
 - a named lock (`GET_LOCK`). It ends with the connection, also outside a
   transaction, and nothing reports it.
 
-**Consumer.** Nothing is saved, so the whole command can be sent again. That
-does not happen by itself: a WordPress listener has one attempt unless it
-declares `#[Retries]`. A connection lost during the COMMIT itself leaves open
+**Consumer.** Outside those cases nothing is saved, so the whole command can
+be sent again. That does not happen by itself: a WordPress listener has one
+attempt unless it declares `#[Retries]`. A connection lost during the COMMIT itself leaves open
 whether the work was saved, on every database, so a retry needs a business
 key. Test by killing the session from a second one between two writes. Assert
 that neither write is saved and that the next command works.

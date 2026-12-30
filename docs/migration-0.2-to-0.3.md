@@ -954,8 +954,8 @@ arrives on the next request, through the existing migration trigger.
 - **A command that loses its database connection or a deadlock inside its
   transaction now fails** with `TransactionFailed` on WordPress, and nothing of
   it is saved. Before, `$wpdb` hid both: the writes after that point were saved
-  without the ones before it, and the command counted as successful. A COMMIT
-  that MySQL refuses is no longer ignored either. Consumer action: look at who
+  without the ones before it, and the command counted as successful. A START
+  or COMMIT that MySQL refuses is no longer ignored either. Consumer action: look at who
   catches exceptions around `send()`, and at listeners that should try again
   (`#[Retries]`; the default is one attempt).
   Limits: [consistency](consistency-and-recovery.md#a-transaction-that-mysql-ends-by-itself).

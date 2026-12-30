@@ -14,8 +14,9 @@ use wpdb;
  * - The connection is lost. wpdb::query() connects again and repeats the
  *   statement, without an error, on a session that knows nothing of the
  *   transaction.
- * - A deadlock. MySQL rolls the whole transaction back; wpdb::query() returns
- *   false, and a caller that does not look goes on.
+ * - A deadlock, or on newer MariaDB a row that has changed since it was read.
+ *   The whole transaction is rolled back; wpdb::query() returns false, and a
+ *   caller that does not look goes on.
  *
  * In both cases what came before is gone, and each later statement would be
  * saved by itself. So every DDD transaction over a wpdb is watched from
@@ -37,11 +38,19 @@ use wpdb;
  * wpdb::db_connect(), such as HyperDB, has neither: its transaction fails, but
  * the repeated statement is saved.
  *
+ * Not seen: a lock wait timeout on a server with innodb_rollback_on_timeout,
+ * because the error is the same as without it, and an error that
+ * wpdb::check_connection() has cleared before the next statement.
+ *
  * @internal
  */
 final class WpdbTransactionWatch {
 
-  private const DEADLOCK = 1213;
+  /** Errors with which the server has rolled back the whole transaction; the session goes on. */
+  private const ROLLED_BACK = [
+    1213 => 'a deadlock',
+    1020 => 'a row has changed since it was read', // MariaDB with innodb_snapshot_isolation, the default since 11.6
+  ];
 
   /** Server has gone away, connection lost during the query, session ended for inactivity (MySQL 8.0.24). */
   private const LOST = [2006, 2013, 4031];
@@ -172,14 +181,15 @@ final class WpdbTransactionWatch {
   private function has_ended(): bool {
     if ($this->ended_by === null) {
       $error = self::error_of($this->handle);
-      $this->ended_by = $error === self::DEADLOCK || in_array($error, self::LOST, true) ? $error : null;
+      $this->ended_by = isset(self::ROLLED_BACK[$error]) || in_array($error, self::LOST, true) ? $error : null;
     }
     return $this->ended_by !== null;
   }
 
   private function failure(): TransactionFailed {
-    return new TransactionFailed($this->ended_by === self::DEADLOCK
-      ? 'MySQL rolled the transaction back because of a deadlock.'
+    $reason = self::ROLLED_BACK[$this->ended_by] ?? null;
+    return new TransactionFailed($reason !== null
+      ? "The database rolled the transaction back: $reason."
       : 'The database connection was lost while a transaction was open, so the transaction failed.', (int) $this->ended_by);
   }
 
@@ -199,11 +209,16 @@ final class WpdbTransactionWatch {
     }
   }
 
-  /** Whether WordPress' own $method, running on $db, applied the current filter. The filters do not say. */
+  /**
+   * Whether $method, running on $db, applied the current filter. The filters
+   * do not say. A query() of a drop-in counts. Its db_connect() does not: it
+   * may open one more connection, to a replica for instance.
+   */
   private static function applied_by(wpdb $db, string $method): bool {
     foreach (debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS, 8) as $frame) {
-      if ($frame['function'] === $method && ($frame['class'] ?? null) === wpdb::class) {
-        return ($frame['object'] ?? null) === $db;
+      $caller = $frame['object'] ?? null;
+      if ($frame['function'] === $method && $caller instanceof wpdb && ($method === 'query' || ($frame['class'] ?? null) === wpdb::class)) {
+        return $caller === $db;
       }
     }
     return false;
