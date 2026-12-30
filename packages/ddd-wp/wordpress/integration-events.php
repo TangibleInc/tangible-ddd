@@ -7,7 +7,6 @@ use TangibleDDD\Application\Events\IntegrationEnvelope;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
 use TangibleDDD\Infra\Consumers\IntegrationHookName;
 use TangibleDDD\Runtime\Effects\FailureCommand;
-use TangibleDDD\Runtime\Support\Log;
 
 /**
  * Register an integration event handler with automatic correlation scoping.
@@ -123,16 +122,7 @@ function integration_listener(string $event_class, callable $translate): void {
   $ledgered = \TangibleDDD\WordPress\Adapter\WpLedgeredDelivery::class;
   $id = $ledgered::subscriber_id($action, 'listener', $translate, $this_ !== null ? get_class($this_) : null);
   $on_exhausted = static function (IIntegrationEvent $event, \Throwable $last) use ($translate, $id): void {
-    try {
-      $command = $translate($event);
-    } catch( \Throwable $e ) {
-      // Without a command there is no failure command to ask for. Throwing
-      // would keep the delivery pending and repeat it for ever. An effect
-      // performed in an earlier attempt stays listed as unrecorded.
-      Log::write(null, sprintf('[ddd delivery] %s is out of attempts and cannot build its command, so no failure command is sent: %s', $id, $e->getMessage()), 'error');
-      return;
-    }
-    FailureCommand::send($command, $last, $id);
+    FailureCommand::send($translate, $event, $last, $id);
   };
   add_action(
     $action,
