@@ -23,30 +23,30 @@ abstract class AlarmScenarios extends ProcessScenarioCase {
   #[TestDox('process.alarm-long: a 25 h alarm survives a worker restart and fires once at its absolute due time, with no second delay')]
   public function test_process_alarm_long(): void {
     $processes = $this->processes();
-    $armedAt = $this->host->clock()->now();
+    $before = $this->host->clock()->now()->getTimestamp();
     $id = $this->start(new LongAlarmProcess('w-1'));
+    $after = $this->host->clock()->now()->getTimestamp();
 
     self::assertSame('suspended', $this->row($id)->status);
     $alarms = $this->intents($id, WakeKind::Timeout);
     self::assertCount(1, $alarms, 'one durable alarm intent');
-    self::assertSame(
-      $armedAt->modify('+' . LongAlarmProcess::ALARM_SECONDS . ' seconds')->getTimestamp(),
-      $alarms[0]->due_at->getTimestamp(),
-      'due exactly 25 h after suspension (absolute UTC instant)',
-    );
+    // A host's clock may run, so the process suspends somewhere between the two readings.
+    $suspendedAt = $alarms[0]->due_at->getTimestamp() - LongAlarmProcess::ALARM_SECONDS;
+    self::assertGreaterThanOrEqual($before, $suspendedAt, 'due 25 h after suspension (absolute UTC instant)');
+    self::assertLessThanOrEqual($after, $suspendedAt, 'due 25 h after suspension (absolute UTC instant)');
     $deadline = $processes->process_store()->find($id)?->await_deadline();
     self::assertNotNull($deadline, 'the instant is stored with the process');
     self::assertSame($alarms[0]->due_at->getTimestamp(), $deadline->getTimestamp());
 
     // The worker restarts: worker 2 drains from here on.
     $restarted = $processes->worker(2);
-    $this->host->advance_clock(LongAlarmProcess::ALARM_SECONDS - 1);
+    $this->host->advance_clock(LongAlarmProcess::ALARM_SECONDS - 30);
     $restarted->drain_once();
-    self::assertSame(0, ProcessJournal::runs('fire'), 'not due 1 s before the instant');
+    self::assertSame(0, ProcessJournal::runs('fire'), 'not due shortly before the instant');
     self::assertSame('suspended', $this->row($id)->status);
     self::assertCount(1, $this->intents($id, WakeKind::Timeout), 'the intent is not re-delayed');
 
-    $this->host->advance_clock(1);
+    $this->host->advance_clock(30);
     $restarted->drain_once();
     self::assertSame(1, ProcessJournal::runs('fire'), 'fires at the instant');
     self::assertSame('completed', $this->row($id)->status);
