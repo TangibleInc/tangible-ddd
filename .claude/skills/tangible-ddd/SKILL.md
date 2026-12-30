@@ -138,9 +138,12 @@ with stock middleware. Check the actual transaction gate, shared connection
 and result propagation on custom hosts. WordPress consumers should verify
 the [bus order](../../../docs/wiring-a-consumer.md#command-and-query-buses)
 and [captured intents](../../../docs/intents.md) when foreign hooks re-enter.
-For Symfony effects check the pinned bundle's journal behavior on a crash
-between provider success and local recording. A replay key alone cannot
-guarantee exactly one remote call.
+A command that calls an external system is an effect command
+(`IEffectCommand`); check that the installed version has `EffectMiddleware` on
+this host's bus (WordPress: from schema version 14), and its journal behavior
+on a crash between provider success and local recording. A replay key alone
+cannot guarantee exactly one remote call. On WordPress give its listener
+`#[Retries]`, or the first failure sends the failure command.
 
 ## Event boundary
 

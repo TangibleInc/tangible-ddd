@@ -6,8 +6,11 @@ namespace TangibleDDD\WordPress\Adapter;
 
 use TangibleDDD\Infra\IDDDConfig;
 use TangibleDDD\Infra\Persistence\ProcessRepository;
+use TangibleDDD\Runtime\Effects\UnrecordedEffects;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\IClock;
+use TangibleDDD\Runtime\Ops\Layer;
+use TangibleDDD\Runtime\Ops\OperatorItem;
 use TangibleDDD\Runtime\SystemClock;
 
 /**
@@ -24,17 +27,19 @@ use TangibleDDD\Runtime\SystemClock;
  *             exhausted intents (budget 10, repair `rearm`);
  * - process:  stranded `scheduled`/`running` rows (a `running` one with
  *             repairs `resume-stranded`, `fail-stranded`) and quarantined
- *             rows.
+ *             rows;
+ * - effect:   external effects performed more than five minutes ago and not
+ *             recorded (UnrecordedEffects, repair `invalidate`).
  *
- * Schema v10 only for the delivery, wakeup and process layers; the relay
- * layer works on the 0.6 schema too. Rows are plain arrays with the
+ * Schema v10 only for the delivery, wakeup and process layers, v14 for
+ * effects; the relay layer works on the 0.6 schema too. Rows are plain arrays with the
  * OperatorItem fields (layer, consumer, key, attempts, budget, last_error,
  * first_seen, repair_actions) until core's IOperatorView lands
  * (change request WP8-2).
  */
 final class WpOperatorView {
 
-  public const LAYERS = ['relay', 'delivery', 'wakeup', 'process'];
+  public const LAYERS = ['relay', 'delivery', 'wakeup', 'process', 'effect'];
 
   /** Repairs of a stranded `running` row: the `wp ddd ops` flags that dispatch them (WP8-10). */
   public const STRANDED_REPAIRS = ['resume-stranded', 'fail-stranded'];
@@ -150,6 +155,17 @@ final class WpOperatorView {
       $out[] = $this->item('process', "#{$r->id} {$r->process_class} (quarantined)", 0, 0, $r->quarantine_reason, (string) $r->updated_at, []);
     }
     return $out;
+  }
+
+  private function effect(int $limit): array {
+    if (!WpSchema::is_v14($this->config)) {
+      return [];
+    }
+    $effects = new UnrecordedEffects(new WpdbEffectJournal($this->config, $this->clock), $this->config->prefix(), $this->clock ?? HostDefaults::get(IClock::class));
+    return array_map(
+      fn (OperatorItem $i) => $this->item('effect', $i->key, 0, 0, $i->last_error, (string) $i->first_seen?->format('Y-m-d H:i:s'), $i->repairs),
+      $effects->items(Layer::Effect, $limit),
+    );
   }
 
   /** @param list<string> $repairs */

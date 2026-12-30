@@ -50,13 +50,15 @@ use TangibleDDD\Infra\IDDDConfig;
  *       parked workflow run waits for (additive only)
  *  - 13: behaviour_workflow_passes, what each audited command did to a
  *       workflow run (additive only)
+ *  - 14: ddd_effect_journal, the results of performed external effects
+ *       (additive only)
  *
  * Durable contracts were developed as v8/v9, renumbered to v9/v10 when 0.6.13
  * shipped its own v8, and to v10/v11 when 0.6.16 shipped its own v9: a 0.6.16
  * site stores 9 and skips every entry up to 9, so the durable-contracts
  * backfills must sit above it.
  */
-const DDD_SCHEMA_VERSION = 13;
+const DDD_SCHEMA_VERSION = 14;
 
 /**
  * Fired by ddd_maybe_migrate() right after it installed (or healed) a
@@ -255,6 +257,20 @@ function ddd_explicit_migrations(): array {
       }
       install_behaviour_workflow_passes_table($config);
       $table = $config->table('behaviour_workflow_passes');
+      if( !table_reachable($table) ) {
+        throw new \RuntimeException("table $table was not created");
+      }
+    },
+
+    // v14 — one new table. An older winner neither reads nor writes it, and
+    // has no effect commands. Until it exists an effect is refused before it
+    // performs (NoEffectJournal).
+    14 => static function (IDDDConfig $config): void {
+      if( !function_exists('dbDelta') ) {
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+      }
+      install_effect_journal_table($config);
+      $table = $config->table('ddd_effect_journal');
       if( !table_reachable($table) ) {
         throw new \RuntimeException("table $table was not created");
       }

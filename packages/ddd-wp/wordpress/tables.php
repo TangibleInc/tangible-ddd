@@ -27,6 +27,7 @@ function install_tables(IDDDConfig $config): void {
   install_behaviour_workflow_passes_table($config);
   install_wakeups_table($config);
   install_delivery_ledger_table($config);
+  install_effect_journal_table($config);
 }
 
 /**
@@ -205,6 +206,34 @@ function install_delivery_ledger_table(IDDDConfig $config): void {
   ) $charset";
 
   dbDelta($sql);
+}
+
+/**
+ * Install the effect journal (schema v14): one row per idempotency key, with
+ * the result of the external effect and when the domain recorded it.
+ *
+ * Keys are compared byte for byte. The table must be transactional: the
+ * recorded mark commits with the command. Nothing cleans it up, because an
+ * effect whose row is gone performs again.
+ */
+function install_effect_journal_table(IDDDConfig $config): void {
+  global $wpdb;
+
+  $table = $config->table('ddd_effect_journal');
+  $charset = $wpdb->get_charset_collate();
+
+  dbDelta("CREATE TABLE $table (
+    idempotency_key VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    result_json LONGTEXT NOT NULL,
+    external_ref TEXT NULL,
+    performed_at DATETIME(6) NOT NULL,
+    recorded_at DATETIME(6) NULL,
+    invalidated_at DATETIME(6) NULL,
+    invalidation_reason TEXT NULL,
+    invalidations INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY  (idempotency_key),
+    KEY idx_unrecorded (recorded_at,performed_at)
+  ) ENGINE=InnoDB $charset");
 }
 
 /**

@@ -31,6 +31,9 @@ use TangibleDDD\Runtime\Audit\NullAuditSink;
 use TangibleDDD\Runtime\Delivery\DeliveryOutcome;
 use TangibleDDD\Runtime\Delivery\ISubscriberProbe;
 use TangibleDDD\Runtime\DrainReport;
+use TangibleDDD\Runtime\Effects\EffectMiddleware;
+use TangibleDDD\Runtime\Effects\EffectResult;
+use TangibleDDD\Runtime\Effects\RecordEffect;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\IClock;
 use TangibleDDD\Runtime\IHostPortFactory;
@@ -167,7 +170,7 @@ final class WpConformanceRuntime {
   public function installSchema(int $firstProcessId): void {
     global $wpdb;
     install_tables($this->config);
-    update_option(ddd_schema_version_key($this->config), WpSchema::V13, false);
+    update_option(ddd_schema_version_key($this->config), WpSchema::V14, false);
     $this->rows->create();
     if ($wpdb->query(sprintf('ALTER TABLE `%s` AUTO_INCREMENT = %d', $this->config->table('long_processes'), $firstProcessId)) === false) {
       throw new \RuntimeException("conformance-wp: could not set the process id base: {$wpdb->last_error}");
@@ -226,12 +229,14 @@ final class WpConformanceRuntime {
 
     return new CommandBus(
       new CorrelationMiddleware($this->config, $this->events, new Redactor(), $sink, new WpActorProvider(), null, new WpEnvironmentProvider()),
+      // Journal and lock from WpHostPortFactory, as on a consumer's bus.
+      new EffectMiddleware(boundary: $this->boundary, consumer: $this->config),
       new TransactionalCommandMiddleware($options->boundary ? $this->boundary : null),
       new DomainEventsPublishMiddleware(
         $this->events,
         new EventRouter($this->dispatcher, new OutboxIntegrationEventBus(null, $this->config, null, $this->clock, $this->outbox, $this->outboxConfig)),
       ),
-      new HandlerMapMiddleware($handlers),
+      new HandlerMapMiddleware([RecordEffect::class => static fn (RecordEffect $r): EffectResult => $r->apply()] + $handlers),
     );
   }
 

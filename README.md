@@ -185,17 +185,62 @@ A phase of a multi-phase behaviour can wait for an event or a time with `Saga::w
 
 ### External effects
 
-External effects (`IExternalEffectCommand`, `EffectMiddleware`, the effect journal, D1) are not wired on WordPress. A command that calls an external API keeps its own idempotency, as in 0.6. The Symfony and plain-PHP guides show D1.
+A command that calls something outside the database, such as Stripe, implements `IEffectCommand`, and a handler performs and records it. The command bus must carry `EffectMiddleware`; a plugin with its own `tactician.yaml` adds it ([bus order](docs/wiring-a-consumer.md#command-and-query-buses)).
+
+```php
+namespace Acme\Orders\Application\Commands;
+
+final class ChargeOrderCommand implements IEffectCommand {
+  use CommandBusAware;
+
+  public function __construct(public readonly int $order_id, public readonly int $cents) {}
+
+  public function idempotency_key(): string {
+    return "charge-order:{$this->order_id}";
+  }
+
+  public function failure_command(\Throwable $last): ?ICommand {
+    return new FlagChargeFailedCommand($this->order_id);
+  }
+}
+
+namespace Acme\Orders\Application\CommandHandlers;
+
+final class ChargeOrderHandler implements IExternalEffectHandler {
+
+  public function __construct(private readonly StripeClient $stripe, private readonly IOrderRepository $orders) {}
+
+  public function perform(IEffectCommand $command): EffectResult {               // no transaction is open
+    $charge = $this->stripe->charges->create(['amount' => $command->cents, /* ... */], ['idempotency_key' => $command->idempotency_key()]);
+    return new EffectResult(['cents' => $command->cents], $charge->id);
+  }
+
+  public function record(IEffectCommand $command, EffectResult $result): void {  // inside the command's transaction
+    $order = $this->orders->get($command->order_id);
+    $order->mark_paid($result->external_ref);
+    $this->orders->save($order);
+  }
+}
+```
+
+- **The provider's answer is stored under the key before `record()` runs.** When `record()` fails, a retry records the stored result and does not call the provider again. Once recorded, sending the command again returns the stored result and does nothing else.
+- **One worker at a time performs a given key.** Another one waits up to ten seconds and then gets `EffectInProgress`. A listener that gets it is delivered again later, at no cost to its attempts.
+- **Pass the key to the provider.** If the worker dies after the provider accepted the call and before the result was stored, the retry calls again. Only the provider can recognise the repeat ([ADR 0031](docs/adr/0031-one-worker-at-a-time-performs-an-effect-on-wordpress.md)).
+- **Give the listener retries.** A WordPress listener has one attempt by default, so its first failure, a timeout included, sends `failure_command()`. `#[Retries(3)]` on the listener class makes it try again first.
+- **Not inside a transaction.** An effect sent while one is open is refused with `EffectInsideTransaction`.
+
+An effect that needs no services can implement `IExternalEffectCommand` and hold `perform()` and `record()` itself.
 
 ### Operator view and CLI
 
 ```sh
-wp ddd ops                                    # every layer: relay, delivery, wakeup, process
+wp ddd ops                                    # every layer: relay, delivery, wakeup, process, effect
 wp ddd ops --layer=delivery --format=json
 wp ddd ops --consumer=acme_orders --rearm=timeout:42:3            # re-arm an exhausted wakeup
 wp ddd ops --consumer=acme_orders --abandon='<subscriber id> @ <event id>'
 wp ddd ops --consumer=acme_orders --resume-stranded=42
 wp ddd ops --consumer=acme_orders --fail-stranded=42 --reason='card expired' --compensate
+wp ddd ops --consumer=acme_orders --invalidate=charge-order:42 --reason='refunded by hand'   # the next send charges AGAIN
 wp ddd relay --once                           # one relay tick: outbox batch, wakeup re-projection, stranded scan
 wp ddd drain --before-rollback                # before any rollback to 0.6.x (docs/runbooks/rollback.md)
 ```
@@ -231,8 +276,9 @@ For a prefix such as `acme_orders`, the framework maintains these WordPress tabl
 - from schema v10 (0.9): `acme_orders_ddd_wakeups`, `acme_orders_ddd_delivery_ledger`, `acme_orders_ddd_relay_pauses`
 - from schema v12: `acme_orders_behaviour_workflow_waits`, `acme_orders_behaviour_workflow_wait_routes`
 - from schema v13: `acme_orders_behaviour_workflow_passes`
+- from schema v14: `acme_orders_ddd_effect_journal`; never delete its rows, an effect without one is performed again
 
-Schema v8 (`command_audit.intents`, shared with 0.6.13) and v10 to v13 are additive only, and a 0.6 copy tolerates them.
+Schema v8 (`command_audit.intents`, shared with 0.6.13) and v10 to v14 are additive only, and a 0.6 copy tolerates them.
 
 ### The outbox on your own connection
 

@@ -950,3 +950,18 @@ arrives on the next request, through the existing migration trigger.
   to three real tries, because 0.9.5 counted failures without running it again.
 - **Rolling back to 0.9.6** can give a failing step up to two more tries
   ([rollback](runbooks/rollback.md)).
+
+## After 0.9.7 (external effects on WordPress — schema v14)
+
+- **Schema v14** adds `ddd_effect_journal` on WordPress, on the next request.
+  Nothing uses it until a consumer sends an effect command. Exclude it from any
+  cleanup: an effect whose row is gone is performed again.
+- **To use effects, add `EffectMiddleware` to your own `tactician.yaml`**, both
+  as a service and on the command bus
+  ([wiring](wiring-a-consumer.md#command-and-query-buses)). A bus without it
+  runs every other command as before.
+- **A listener whose command is an effect now sends its `failure_command()`**
+  when it is out of attempts. On WordPress it never did before. With the
+  default of one attempt that is after the first failure, so give such a
+  listener `#[Retries]`. For this, `get_command()` is called once more at the
+  end, for every listener.

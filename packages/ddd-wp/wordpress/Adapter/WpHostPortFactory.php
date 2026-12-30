@@ -16,6 +16,8 @@ use TangibleDDD\Runtime\Outbox\IRelayPauseStore;
 use TangibleDDD\Runtime\Delivery\IDeliveryLedger;
 use TangibleDDD\Runtime\Audit\IAuditSink;
 use TangibleDDD\Runtime\Audit\NullAuditSink;
+use TangibleDDD\Runtime\Effects\IEffectJournal;
+use TangibleDDD\Runtime\Effects\IEffectLock;
 use TangibleDDD\Runtime\IFactObserver;
 use TangibleDDD\Runtime\IHostPortFactory;
 use TangibleDDD\Runtime\Process\IProcessStore;
@@ -54,6 +56,9 @@ use function TangibleDDD\WordPress\command_audit_enabled;
  * - IDeliveryLedger: WpDeliveryLedger for a migrated consumer, else null.
  * - IWorkflowWaitStore: WpdbWorkflowWaitStore at schema v12, else null (a
  *   saga that waits is then refused).
+ * - IEffectJournal: WpdbEffectJournal at schema v14, on the connection the
+ *   consumer's repositories use, else null (an effect is then refused).
+ * - IEffectLock: WpEffectLock, one worker at a time per idempotency key.
  *
  * Only IDDDConfig consumers have WordPress storage; for an identity-only
  * consumer every answer is null and the caller falls back.
@@ -100,6 +105,8 @@ final class WpHostPortFactory implements IHostPortFactory {
         default => new ActionSchedulerWakeupScheduler($consumer),
       },
       IWorkflowWaitStore::class => WpSchema::is_v12($consumer) ? new WpdbWorkflowWaitStore($consumer) : null,
+      IEffectJournal::class => WpSchema::is_v14($consumer) ? new WpdbEffectJournal($consumer) : null,
+      IEffectLock::class => new WpEffectLock($consumer),
       default => null,
     };
   }

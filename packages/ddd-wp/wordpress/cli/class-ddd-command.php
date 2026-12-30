@@ -156,7 +156,7 @@ class DDD_Command {
 
   /**
    * The operator view: every retry layer (relay, delivery, wakeup,
-   * process) with attempts against budget and the applicable repairs.
+   * process, effect) with attempts against budget and the applicable repairs.
    *
    * ## OPTIONS
    *
@@ -171,6 +171,7 @@ class DDD_Command {
    *   - delivery
    *   - wakeup
    *   - process
+   *   - effect
    * ---
    *
    * [--limit=<n>]
@@ -208,8 +209,14 @@ class DDD_Command {
    *   FailStrandedProcess, with --reason; --compensate undoes its completed
    *   steps first). Needs --consumer.
    *
+   * [--invalidate=<key>]
+   * : Repair: forget the stored result of the external effect with this
+   *   idempotency key, so its next dispatch calls the provider AGAIN. Only
+   *   for an effect that was undone there; to record a result that is still
+   *   good, dispatch the effect again without this. Needs --consumer.
+   *
    * [--reason=<reason>]
-   * : The operator reason --fail-stranded records.
+   * : The operator reason --fail-stranded and --invalidate record.
    *
    * [--compensate]
    * : With --fail-stranded: compensate the completed steps before failing.
@@ -222,6 +229,7 @@ class DDD_Command {
    *     wp ddd ops --consumer=tgbl_cred --abandon='action:Closure@wp-content/plugins/x/x.php:12 @ 0b6f…'
    *     wp ddd ops --consumer=tgbl_cred --resume-stranded=42
    *     wp ddd ops --consumer=tgbl_cred --fail-stranded=42 --reason='card expired' --compensate
+   *     wp ddd ops --consumer=tgbl_cred --invalidate='stripe:customer:7' --reason='customer deleted in Stripe'
    */
   public function ops( $args, $assoc_args ) {
     if ( isset( $assoc_args['resume-stranded'] ) || isset( $assoc_args['fail-stranded'] ) ) {
@@ -277,6 +285,24 @@ class DDD_Command {
       $scheduler->rearm( (string) $assoc_args['rearm'] )
         ? \WP_CLI::success( "Re-armed wakeup {$assoc_args['rearm']}." )
         : \WP_CLI::error( "No exhausted wakeup {$assoc_args['rearm']} for '{$handle->prefix()}'." );
+      return;
+    }
+
+    if( isset($assoc_args['invalidate']) ) {
+      if( !isset($assoc_args['consumer']) ) {
+        \WP_CLI::error('--invalidate needs --consumer=<prefix>.');
+      }
+      [$handle] = $this->selected_consumers($assoc_args);
+      $key = (string) $assoc_args['invalidate'];
+      $reason = (string) ($assoc_args['reason'] ?? 'invalidated by an operator (wp ddd ops --invalidate)');
+      try {
+        $invalidated = (new \TangibleDDD\WordPress\Adapter\WpEffectRepair($handle->config()))->invalidate($key, $reason);
+      } catch( \Throwable $e ) {
+        \WP_CLI::error("--invalidate=$key refused: " . $e->getMessage());
+      }
+      $invalidated
+        ? \WP_CLI::success("Invalidated effect $key: its next dispatch performs it again.")
+        : \WP_CLI::error("No stored effect $key for '{$handle->prefix()}'.");
       return;
     }
 
@@ -828,17 +854,20 @@ services:
   # Tactician Command Bus
   # Middleware order:
   # 1. CorrelationMiddleware - THE ACT BRACKET: guard + scope + audit record
-  # 2. TransactionMiddleware - starts database transaction (for ITransactionalCommand)
-  # 3. IntentsMiddleware - watches the act so Intents::capture() can open a
+  # 2. EffectMiddleware - performs an effect command's external call outside
+  #    the transaction and keeps its result (other commands pass through)
+  # 3. TransactionMiddleware - starts database transaction (for ITransactionalCommand)
+  # 4. IntentsMiddleware - watches the act so Intents::capture() can open a
   #    window; fails the act (inside the transaction) on undecided intents
-  # 4. DomainEventsPublishMiddleware - publishes events (writes to outbox inside transaction)
-  # 5. SelfExecutingCommandMiddleware - runs a SelfHandlingCommand's own handle()
+  # 5. DomainEventsPublishMiddleware - publishes events (writes to outbox inside transaction)
+  # 6. SelfExecutingCommandMiddleware - runs a SelfHandlingCommand's own handle()
   #    (terminal for those; short-circuits before the naming-convention resolver)
-  # 6. CommandHandlerMiddleware - executes the handler (plain commands)
+  # 7. CommandHandlerMiddleware - executes the handler (plain commands)
   League\\Tactician\\CommandBus:
     public: true
     arguments:
       - '@TangibleDDD\\Application\\Correlation\\CorrelationMiddleware'
+      - '@TangibleDDD\\Runtime\\Effects\\EffectMiddleware'
       - '@TangibleDDD\\Application\\Persistence\\TransactionMiddleware'
       - '@TangibleDDD\\Application\\Intents\\IntentsMiddleware'
       - '@TangibleDDD\\Application\\Events\\DomainEventsPublishMiddleware'
@@ -850,6 +879,14 @@ services:
   # buses). Explicit @service_container (not autowired by type).
   TangibleDDD\\Application\\CQRS\\SelfExecutingCommandMiddleware:
     arguments: ['@service_container']
+
+  # External effects: \$consumer selects this plugin's own effect journal and
+  # lock; \$handlers and \$mapping find the handler of an effect that has one.
+  TangibleDDD\\Runtime\\Effects\\EffectMiddleware:
+    arguments:
+      \$consumer: '@TangibleDDD\\Infra\\IDDDConfig'
+      \$handlers: '@service_container'
+      \$mapping: '@tactician.command_to_handler_mapping'
 
   # Dedicated Query Bus (read-only pipeline — no act bracket: queries are
   # reads, not moments). The self-executing middleware is terminal for a

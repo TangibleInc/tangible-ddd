@@ -39,6 +39,9 @@ final class WpSchema {
   /** What each audited command did to a workflow run: `{prefix}_behaviour_workflow_passes`. */
   public const V13 = 13;
 
+  /** Results of performed external effects: `{prefix}_ddd_effect_journal`. */
+  public const V14 = 14;
+
   /**
    * After a failed explicit migration, ddd_maybe_migrate() retries at most
    * this often (option `{prefix}_ddd_migration_retry_at`; delete it to
@@ -72,6 +75,10 @@ final class WpSchema {
 
   public static function is_v13(IConsumerIdentity|string $consumer): bool {
     return self::at_least($consumer, self::V13);
+  }
+
+  public static function is_v14(IConsumerIdentity|string $consumer): bool {
+    return self::at_least($consumer, self::V14);
   }
 
   /**

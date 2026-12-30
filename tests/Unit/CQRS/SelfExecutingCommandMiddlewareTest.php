@@ -13,6 +13,8 @@ use TangibleDDD\Application\Exceptions\SelfHandlingCommandHasNoHandler;
 use TangibleDDD\Application\Exceptions\SelfHandlingCommandWrapsHandler;
 use TangibleDDD\Application\Exceptions\UnresolvableHandleDependency;
 use TangibleDDD\IncorrectUsage;
+use TangibleDDD\Runtime\Effects\EffectMiddlewareMissing;
+use TangibleDDD\Runtime\Effects\IEffectCommand;
 
 /**
  * The self-handling command middleware (spec §14 item 1, 0.6.0 target).
@@ -122,6 +124,18 @@ class SelfExecutingCommandMiddlewareTest extends TestCase {
     $middleware->execute($command, $this->fail_next());
 
     $this->assertTrue($command->ran, 'the middleware invoked the protected method');
+  }
+
+  /** Without EffectMiddleware the command would reach a handler that has no handle(), or run its call in the transaction. */
+  public function test_an_effect_command_on_a_bus_without_the_effect_middleware_is_refused(): void {
+    $command = new class implements IEffectCommand {
+      public function idempotency_key(): string { return 'k'; }
+      public function failure_command(\Throwable $last): ?ICommand { return null; }
+      public function send(): mixed { return null; }
+    };
+
+    $this->expectException(EffectMiddlewareMissing::class);
+    (new SelfExecutingCommandMiddleware($this->make_container()))->execute($command, $this->fail_next());
   }
 
   public function test_void_handle_yields_null_out_of_the_middleware(): void {

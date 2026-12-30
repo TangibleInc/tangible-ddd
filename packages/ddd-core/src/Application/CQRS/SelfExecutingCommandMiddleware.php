@@ -15,6 +15,8 @@ use TangibleDDD\Application\Exceptions\SelfHandlingCommandHasNoHandler;
 use TangibleDDD\Application\Exceptions\SelfHandlingCommandWrapsHandler;
 use TangibleDDD\Application\Exceptions\UnresolvableHandleDependency;
 use TangibleDDD\Application\Queries\SelfHandlingQuery;
+use TangibleDDD\Runtime\Effects\EffectMiddlewareMissing;
+use TangibleDDD\Runtime\Effects\IEffectCommand;
 
 /**
  * Runs a SelfHandlingCommand's or SelfHandlingQuery's own handle() (spec §14
@@ -62,6 +64,12 @@ final class SelfExecutingCommandMiddleware implements Middleware {
   ) {}
 
   public function execute($command, callable $next) {
+    // EffectMiddleware replaces an effect command with RecordEffect, so one
+    // that arrives here would otherwise fail as a missing handler.
+    if( $command instanceof IEffectCommand ) {
+      throw new EffectMiddlewareMissing($command::class);
+    }
+
     if (!$command instanceof SelfHandlingCommand && !$command instanceof SelfHandlingQuery) {
       return $next($command);
     }

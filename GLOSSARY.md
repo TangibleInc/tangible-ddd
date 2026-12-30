@@ -97,6 +97,21 @@ _Avoid_: release, resume (a long-running process resumes)
 **Look**:
 The wake scheduled when a wait opens. It finds a change made before the wait existed.
 
+## External effects
+
+**External effect**:
+A command's call to a system outside the database, performed outside the transaction and then recorded inside it. Each has an idempotency key that names the work, not the attempt.
+_Avoid_: side effect (any change a command makes)
+
+**Effect journal**:
+The stored results of performed effects, by idempotency key. An entry is performed, then recorded once the domain has committed it.
+
+**Failure command**:
+The command an effect names for when its listener has no attempts left. It compensates; it does not retry.
+
+**Invalidate**:
+To make the journal forget a result, so that the effect performs again. For an effect that was undone at the provider, never as a way to retry.
+
 ## Outbox
 
 **Hold**:

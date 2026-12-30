@@ -8,8 +8,10 @@ use League\Tactician\Handler\Mapping\CommandToHandlerMapping;
 use League\Tactician\Middleware;
 use Psr\Container\ContainerInterface;
 use TangibleDDD\Application\CQRS\HandlerClassNameInflector;
+use TangibleDDD\Infra\IConsumerIdentity;
 use TangibleDDD\Runtime\HostDefaults;
 use TangibleDDD\Runtime\ITransactionBoundary;
+use TangibleDDD\Runtime\Support\Log;
 
 /**
  * D1 ExternalEffect (register 3.8, 3.11): the command-bus stage for
@@ -45,12 +47,20 @@ use TangibleDDD\Runtime\ITransactionBoundary;
  * failure_command() (register 5.1; never from a transport failure event).
  * Inside a process step, the step's retry policy governs.
  *
- * Concurrency: two workers performing the same key at the same moment both
- * call perform(); the command passes its idempotency_key() to the external
- * system (e.g. Stripe's Idempotency-Key) so the second call is absorbed
- * there. The journal records the last stored result.
+ * Concurrency (ADR 0031): with an IEffectLock one worker at a time holds the
+ * key, from the lookup until record() has committed or rolled back; another
+ * gets EffectInProgress and finds the result when it retries. Without a lock,
+ * or when it is lost during the remote call, two workers can both perform.
+ * Then the result stored first is the one that is recorded, and the late one
+ * is logged. No lock can tell whether a worker that died had reached the
+ * external system: the command passes its idempotency_key() to it (e.g.
+ * Stripe's Idempotency-Key), so that a repeated call is absorbed there.
+ *
+ * Journal and lock: the constructor's, else what the host supplies for
+ * $consumer (HostDefaults::for()), else the process-wide HostDefaults.
  *
  * Error behaviour:
+ * - EffectInProgress (\RuntimeException) before anything ran.
  * - NoEffectJournal (\LogicException) before perform() when no journal is
  *   injected or provided through HostDefaults.
  * - EffectInsideTransaction (\LogicException) before perform() when the
@@ -89,6 +99,8 @@ final class EffectMiddleware implements Middleware {
     private readonly ?ITransactionBoundary $boundary = null,
     private readonly ?ContainerInterface $handlers = null,
     private readonly ?CommandToHandlerMapping $mapping = null,
+    private readonly ?IConsumerIdentity $consumer = null,
+    private readonly ?IEffectLock $lock = null,
   ) {}
 
   public function execute($command, callable $next) {
@@ -96,7 +108,7 @@ final class EffectMiddleware implements Middleware {
       return $next($command);
     }
 
-    $journal = $this->journal ?? HostDefaults::get(IEffectJournal::class);
+    $journal = $this->journal ?? $this->host_port(IEffectJournal::class);
     if (!$journal instanceof IEffectJournal) {
       throw new NoEffectJournal(sprintf(
         '%s is an effect command but no IEffectJournal is configured (constructor or HostDefaults).',
@@ -110,17 +122,14 @@ final class EffectMiddleware implements Middleware {
     }
 
     $handler = $command instanceof IExternalEffectCommand ? null : $this->handler_for($command);
-    $tracked = $journal instanceof ITracksEffectState ? $journal : null;
+    $work = fn () => $this->perform_and_record($command, $key, $handler, $journal, $next);
+    $lock = $this->lock ?? $this->host_port(IEffectLock::class);
 
-    if ($tracked !== null) {
-      $entry = $tracked->find_entry($key);
-      if ($entry !== null && $entry->is_recorded()) {
-        return $entry->result; // effectively once: the domain already knows
-      }
-      $result = $entry?->result;
-    } else {
-      $result = $journal->find($key);
-    }
+    return $lock !== null ? $lock->hold($key, $work) : $work();
+  }
+
+  private function perform_and_record(IEffectCommand $command, string $key, ?IExternalEffectHandler $handler, IEffectJournal $journal, callable $next): mixed {
+    [$result, $recorded] = self::journaled($journal, $key);
 
     if ($result === null) {
       if ($this->boundary()?->is_active()) {
@@ -129,11 +138,42 @@ final class EffectMiddleware implements Middleware {
           get_class($command)
         ));
       }
-      $result = $handler !== null ? $handler->perform($command) : $command->perform();
-      $journal->store($key, $result);
+      $performed = $handler !== null ? $handler->perform($command) : $command->perform();
+
+      [$result, $recorded] = self::journaled($journal, $key);
+      if ($result === null) {
+        $journal->store($key, $performed);
+        $result = $performed;
+      } elseif ($result != $performed) {
+        Log::write(null, sprintf(
+          '[ddd effect] %s performed "%s" while another worker did; the result stored first (external ref %s) is kept, and this one (external ref %s) is recorded nowhere else: check it at the provider',
+          get_class($command), $key, $result->external_ref ?? 'none', $performed->external_ref ?? 'none'
+        ), 'error');
+      }
     }
 
-    return $next(new RecordEffect($command, $result, $handler, $tracked));
+    if ($recorded) {
+      return $result; // effectively once: the domain already knows
+    }
+    return $next(new RecordEffect($command, $result, $handler, $journal instanceof ITracksEffectState ? $journal : null));
+  }
+
+  /** @return array{0: ?EffectResult, 1: bool} the journaled result, and whether the domain has recorded it */
+  private static function journaled(IEffectJournal $journal, string $key): array {
+    if (!$journal instanceof ITracksEffectState) {
+      return [$journal->find($key), false];
+    }
+    $entry = $journal->find_entry($key);
+    return [$entry?->result, $entry?->is_recorded() ?? false];
+  }
+
+  /**
+   * @template T of object
+   * @param class-string<T> $port
+   * @return T|null
+   */
+  private function host_port(string $port): ?object {
+    return $this->consumer !== null ? HostDefaults::for($port, $this->consumer) : HostDefaults::get($port);
   }
 
   /** @return IExternalEffectHandler<IEffectCommand> */
