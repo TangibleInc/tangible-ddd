@@ -19,6 +19,7 @@ use TangibleDDD\Runtime\Effects\RecordEffect;
 use TangibleDDD\Runtime\FrozenClock;
 use TangibleDDD\Runtime\Ids\DeterministicCommandId;
 use TangibleDDD\Runtime\Lock\LockNotAcquired;
+use TangibleDDD\Runtime\TransactionFailed;
 use TangibleDDD\Tests\Integration\V8\Fakes\V8ChargeFailed;
 use TangibleDDD\Tests\Integration\V8\Fakes\V8Deposit;
 use TangibleDDD\Tests\Integration\V8\Fakes\V8Fact;
@@ -148,6 +149,35 @@ final class WpEffectTest extends V8TestCase {
     }
     self::assertSame([], $this->recorded());
     self::assertFalse($this->journal()->find_entry('deposit:1')?->is_recorded(), 'stored, not recorded');
+
+    $bus->handle(new V8Deposit(1));
+
+    self::assertSame(1, V8Deposit::$performs);
+    self::assertSame(['dep-1'], $this->recorded());
+  }
+
+  /** Without the check the domain write is lost and the mark stays, so no retry would ever make up for it. */
+  public function test_a_connection_lost_while_recording_leaves_the_effect_to_be_recorded(): void {
+    $bus = $this->bus();
+    $cut = function (string $sql) use (&$cut): string {
+      if (str_contains($sql, 'ddd_effect_journal') && str_starts_with(ltrim($sql), 'UPDATE')) {
+        remove_filter('query', $cut);
+        $id = (int) mysqli_thread_id($this->wpdb->dbh);
+        $this->session()->query("KILL $id");
+        usleep(200000);
+      }
+      return $sql;
+    };
+    add_filter('query', $cut);
+    try {
+      $bus->handle(new V8Deposit(1));
+      self::fail('the lost connection must surface');
+    } catch (TransactionFailed) {
+    } finally {
+      remove_filter('query', $cut);
+    }
+    self::assertSame([], $this->recorded());
+    self::assertFalse($this->journal()->find_entry('deposit:1')?->is_recorded());
 
     $bus->handle(new V8Deposit(1));
 

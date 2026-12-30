@@ -88,6 +88,29 @@ Force the first attempt to fail after recording an event. Verify one
 committed announcement and a usable next command. Cover nested transactions
 and exhausted retries separately.
 
+## A connection lost inside a transaction
+
+**Guarantee.** All of a transaction is saved, or none of it.
+
+**Framework.** MySQL rolls back when it loses the connection. `$wpdb` then
+reconnects by itself and repeats the statement, so without a check the rest
+of the work would be saved without its beginning. A transaction opened by the
+framework on WordPress throws `TransactionFailed` instead: at the next
+statement, or at the commit. Work that catches the exception still fails.
+
+Not covered:
+
+- a transaction opened with a raw `START TRANSACTION`;
+- a `db.php` drop-in with a `db_connect()` of its own, such as HyperDB;
+- a named lock (`GET_LOCK`). It ends with the connection, also outside a
+  transaction, and nothing reports it.
+
+**Consumer.** Expect the exception where a deadlock can surface too. A
+connection lost during the COMMIT itself leaves open whether the work was
+saved, on every database, so a retry needs a business key. Test by killing
+the session from a second one between two writes. Assert that neither write is
+saved and that the next command works.
+
 ## Command replay and receipts
 
 **Guarantee.** A lost response must not authorize a second operation or

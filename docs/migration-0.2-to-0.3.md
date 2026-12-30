@@ -951,6 +951,12 @@ arrives on the next request, through the existing migration trigger.
 
 ## After 0.9.7 (external effects on WordPress — schema v14)
 
+- **A command whose database connection is lost inside its transaction now
+  fails** with `TransactionFailed` on WordPress, and nothing of it is saved.
+  Before, `$wpdb` reconnected silently, the writes after the loss were saved
+  without the ones before it, and the command counted as successful. No
+  consumer action, unless you catch exceptions around `send()` and rely on that.
+  Limits: [consistency](consistency-and-recovery.md#a-connection-lost-inside-a-transaction).
 - **Schema v14** adds `ddd_effect_journal` on WordPress, on the next request.
   Nothing uses it until a consumer sends an effect command. Exclude it from any
   cleanup: an effect whose row is gone is performed again.

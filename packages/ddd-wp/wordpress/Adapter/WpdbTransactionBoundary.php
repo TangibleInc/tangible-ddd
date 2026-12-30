@@ -19,6 +19,8 @@ use wpdb;
  * - START TRANSACTION, COMMIT and ROLLBACK results are checked: `false`
  *   from wpdb::query() throws TransactionFailed carrying `$wpdb->last_error`
  *   (a failed COMMIT is followed by a best-effort ROLLBACK).
+ * - A connection lost on the way fails the transaction with
+ *   TransactionFailed; wpdb would reconnect silently (WpdbConnectionWatch).
  * - When $work throws: ROLLBACK, then the ORIGINAL exception is rethrown; a
  *   failed ROLLBACK is logged as a secondary and never replaces it.
  * - Nesting (counted per request with UncheckedWpdbTransactionBoundary, see
@@ -49,12 +51,13 @@ final class WpdbTransactionBoundary implements ITransactionBoundary {
     $db = $this->db();
     $this->checked($db, 'START TRANSACTION');
     WpdbTransactionDepth::enter();
+    WpdbConnectionWatch::start($db);
 
     try {
       $result = $work();
     } catch (Throwable $original) {
       WpdbTransactionDepth::leave();
-      if ($db->query('ROLLBACK') === false) {
+      if (!WpdbConnectionWatch::stop($db) && $db->query('ROLLBACK') === false) {
         Log::write(null, sprintf(
           '[ddd tx] ROLLBACK failed (%s) while handling %s: %s',
           (string) $db->last_error, get_class($original), $original->getMessage()
@@ -64,7 +67,7 @@ final class WpdbTransactionBoundary implements ITransactionBoundary {
     }
 
     WpdbTransactionDepth::leave();
-    if ($db->query('COMMIT') === false) {
+    if (!WpdbConnectionWatch::commit($db)) {
       $error = (string) $db->last_error;
       $db->query('ROLLBACK');
       throw new TransactionFailed('COMMIT failed: ' . $error, 0, new \RuntimeException($error));
@@ -87,8 +90,10 @@ final class WpdbTransactionBoundary implements ITransactionBoundary {
       $result = $work();
     } catch (Throwable $e) {
       WpdbTransactionDepth::leave();
-      if ($db->query("ROLLBACK TO SAVEPOINT $name") === false) {
-        Log::write(null, sprintf('[ddd tx] ROLLBACK TO SAVEPOINT %s failed: %s', $name, (string) $db->last_error), 'error');
+      try {
+        $this->checked($db, "ROLLBACK TO SAVEPOINT $name");
+      } catch (TransactionFailed $secondary) {
+        Log::write(null, '[ddd tx] ' . $secondary->getMessage(), 'error');
       }
       throw $e;
     }

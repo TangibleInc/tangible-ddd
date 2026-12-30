@@ -29,7 +29,9 @@ use TangibleDDD\Runtime\NestedTransactionRejected;
  *   not the global one is a session of its own and counts its own.
  *   begin() inside an open transaction throws NestedTransactionRejected:
  *   MySQL would otherwise commit it implicitly. Transactions opened with a
- *   raw `START TRANSACTION` are invisible.
+ *   raw `START TRANSACTION` are invisible. When the connection is lost while
+ *   a transaction is open, the next statement or commit() throws
+ *   TransactionFailed (WpdbConnectionWatch).
  *
  * The wpdb is read from the global per call unless one is injected, so a
  * late `$wpdb` swap is honoured, as the stores did before.
@@ -93,14 +95,15 @@ final class WpdbHostConnection implements IHostConnection {
       throw $this->failure($db, 'START TRANSACTION');
     }
     $this->is_global() ? WpdbTransactionDepth::enter() : $this->own_depth++;
+    WpdbConnectionWatch::start($db);
   }
 
   public function commit(): void {
-    $this->end('COMMIT');
+    $this->end('COMMIT', WpdbConnectionWatch::commit(...));
   }
 
   public function rollback(): void {
-    $this->end('ROLLBACK');
+    $this->end('ROLLBACK', static fn (\wpdb $db): bool => WpdbConnectionWatch::stop($db) || $db->query('ROLLBACK') !== false);
   }
 
   public function in_transaction(): bool {
@@ -126,13 +129,14 @@ final class WpdbHostConnection implements IHostConnection {
     return $this->wpdb === null || $this->wpdb === ($GLOBALS['wpdb'] ?? null);
   }
 
-  private function end(string $statement): void {
+  /** @param \Closure(\wpdb): bool $run false when wpdb reports a failure */
+  private function end(string $statement, \Closure $run): void {
     if ($this->depth() === 0) {
       throw new IncorrectUsage("$statement without an open transaction.");
     }
     $db = $this->db();
     try {
-      if ($db->query($statement) === false) {
+      if (!$run($db)) {
         throw $this->failure($db, $statement);
       }
     } finally {
