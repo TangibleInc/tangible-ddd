@@ -163,7 +163,6 @@ class ProcessRepository implements IProcessRepository {
     foreach ($constructor->getParameters() as $param) {
       if ($param->isPromoted()) {
         $prop = $reflection->getProperty($param->getName());
-        $prop->setAccessible(true);
         $value = $prop->getValue($process);
         // D6: a LargeString is stored in its wire form (base64 + length +
         // sha256), never as its raw bytes, which JSON cannot carry.
