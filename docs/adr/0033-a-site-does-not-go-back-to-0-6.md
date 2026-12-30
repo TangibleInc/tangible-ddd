@@ -1,0 +1,7 @@
+---
+status: accepted (owner ruling)
+---
+
+# A site does not go back to 0.6
+
+When the 0.9 line was planned, a WordPress site had to be able to return to 0.6 at any time without restoring its database. That promise needed a guide, a command that first ran the work 0.6 cannot run (`wp ddd drain --before-rollback`), and tests in which 0.9 wrote data and a real 0.6 copy then worked on it. It also grew: every new feature that stores something raised the question of what 0.6 would do with it. The owner sees no case for using it: a problem in 0.9 is fixed with a new 0.9 release. So going back to 0.6 is no longer supported. The guide, the command and those tests are removed, and a new feature may store what 0.6 cannot read. Two things that look similar stay. **Upgrading from 0.6** is supported and tested against real 0.6 copies: their events, processes, pauses and scheduled actions are picked up, including what a request still running 0.6 writes during the upgrade. **Plugins on one site may bundle different versions**: the newest copy serves all of them, and the loader tests cover that, 0.6 copies included. Because old requests can still be running while a deploy replaces the code, a schema change still only adds tables and columns. The actions 0.9 schedules also keep their 0.6 hook names and arguments; changing those would gain nothing and would break the upgrade. Rejected: keeping the promise without its tests, because an untested way back is worse than none.

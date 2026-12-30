@@ -104,7 +104,7 @@ function install_outbox_tables(IDDDConfig $config): void {
  * Install the relay pause rows table (schema v10, register 3.4 / C25): one
  * row per (holder, selector); `until_at` NULL = until released. The 0.6
  * `{prefix}_outbox_pauses` option is still read beside it until drained, so
- * a 0.6 copy's pause keeps holding and a rollback keeps the legacy holds.
+ * a pause set by a 0.6 copy keeps holding after the upgrade.
  */
 function install_relay_pauses_table(IDDDConfig $config): void {
   global $wpdb;
@@ -131,7 +131,7 @@ function install_relay_pauses_table(IDDDConfig $config): void {
  * One row per intent, unique on its idempotency key. The row is the
  * recovery ledger and the fencing source; the Action Scheduler action on
  * the legacy hook (as_action_id, hook, args) is its projection, made at
- * schedule time so a rolled-back 0.6 winner still fires it.
+ * schedule time.
  *
  * status: pending (armed) | firing (its wake is running) | done | cancelled.
  *

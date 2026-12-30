@@ -11,8 +11,8 @@ use TangibleDDD\Runtime\Outbox\IOutboxStore;
 
 /**
  * The wp ITransport (register 3.5; WPC-1): Action Scheduler on the
- * WordPress connection, with the 0.6 action shape, so a 0.6 winner after a
- * rollback runs the queued deliveries unchanged:
+ * WordPress connection, with the 0.6 action shape, so deliveries queued
+ * before and after an upgrade look the same:
  *
  *   hook  = the fact's integration_action (`{prefix}_integration_{name}`)
  *   args  = [the wrapped envelope], or, over Action Scheduler's 8000-byte

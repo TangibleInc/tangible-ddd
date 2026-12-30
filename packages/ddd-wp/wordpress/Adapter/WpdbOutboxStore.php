@@ -29,7 +29,7 @@ use TangibleDDD\Runtime\SystemClock;
  *
  * - append(): one row from the record, `scheduled_at` = the record's
  *   absolute UTC due_at and `delay_seconds` 0 (bug 3: no relative delay is
- *   stored, so no publisher can add it again, a rolled-back 0.6 one
+ *   stored, so no publisher can add it again, a request still running 0.6
  *   included). An is_unique record first cancels the UNLEASED `pending`
  *   rows with the same event type and payload signature (C26, O6). A failed
  *   insert throws OutboxWriteFailed.
@@ -51,8 +51,8 @@ use TangibleDDD\Runtime\SystemClock;
  *   copy leased (locked_until without claim_token) is not counted: 0.6
  *   counts its own attempts.
  * - accept() writes status `completed` (the 0.6 ENUM value; `accepted` is
- *   the port's read alias, so a rolled-back 0.6 winner still purges and
- *   counts them); retry_later() attempts + 1 in SQL, `next_attempt_at` =
+ *   the port's read alias, so the purge and the counts treat rows from
+ *   before and after the upgrade alike); retry_later() attempts + 1 in SQL, `next_attempt_at` =
  *   $nextAt, the error appended to `error_history`; dead_letter() counts the
  *   final attempt and inserts the DLQ row in one transaction. All three are
  *   fenced `WHERE event_id = ? AND claim_token = ?`: 0 rows = lease lost,

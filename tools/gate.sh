@@ -7,7 +7,7 @@
 #   tools/gate.sh full    quick + every database-backed suite: ddd-symfony on Postgres,
 #                         and the harnesses wp-integration, conformance-wp, core-pdo
 #                         (PDO adapters + PDO conformance in both prepare modes + the
-#                         two-process example) and compat (loader 7.2 + rollback 7.3),
+#                         two-process example) and compat (loader 7.2 + upgrade 7.3),
 #                         then wp-integration and conformance-wp again on MariaDB,
 #                         then wp-integration on the WordPress floor (6.6, ADR 0021).
 #                         About 15-20 minutes (11.5 on an M-series Mac with warm caches).

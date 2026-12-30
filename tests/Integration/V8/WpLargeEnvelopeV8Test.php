@@ -8,8 +8,6 @@ use TangibleDDD\Application\Events\IntegrationEnvelope;
 use TangibleDDD\Application\Outbox\OutboxConfig;
 use TangibleDDD\Infra\Persistence\OutboxRepository;
 use TangibleDDD\Runtime\FrozenClock;
-use TangibleDDD\Runtime\HostDefaults;
-use TangibleDDD\Runtime\IClock;
 use TangibleDDD\Runtime\Outbox\OutboxRecord;
 use TangibleDDD\Tests\Integration\V8\Fakes\V8BlobFact;
 use TangibleDDD\WordPress\Adapter\ActionSchedulerTransport;
@@ -17,7 +15,6 @@ use TangibleDDD\WordPress\Adapter\WpdbOutboxStore;
 use TangibleDDD\WordPress\Adapter\WpDeliveryLedger;
 use TangibleDDD\WordPress\Adapter\WpLargeEnvelope;
 use TangibleDDD\WordPress\Adapter\WpLedgeredDelivery;
-use TangibleDDD\WordPress\Adapter\WpRollbackDrain;
 
 use function TangibleDDD\WordPress\integration_action;
 use function TangibleDDD\WordPress\register_delivery_hooks;
@@ -126,24 +123,6 @@ final class WpLargeEnvelopeV8Test extends V8TestCase {
     \ActionScheduler::runner()->process_action($redeliveries[0]->id, 'v8-test');
 
     self::assertSame([20000], $received);
-  }
-
-  public function test_drain_before_rollback_runs_due_by_reference_facts_and_counts_future_ones(): void {
-    HostDefaults::provide(IClock::class, $this->clock);
-    $received = [];
-    integration_action(V8BlobFact::class, static function (array $payload) use (&$received): void {
-      $received[] = strlen((string) ($payload['blob'] ?? ''));
-    });
-    $this->relay('b0000000-0000-4000-8000-000000000005', str_repeat('d', 9000));
-    [, $small] = $this->relay('b0000000-0000-4000-8000-000000000006', 'small');
-    $this->relay('b0000000-0000-4000-8000-000000000007', str_repeat('f', 9000), $this->clock->now()->modify('+1 day'));
-
-    $drain = new WpRollbackDrain($this->config);
-    $report = $drain->run();
-
-    self::assertSame([9000], $received, 'the due by-reference fact ran; a 0.6 winner could not resolve it');
-    self::assertSame(1, $report['remaining'], 'the future by-reference fact is counted: the rollback waits for it');
-    self::assertSame(\ActionScheduler_Store::STATUS_PENDING, \ActionScheduler::store()->get_status((string) $small), 'a small fact keeps the 0.6 shape and is left to the winner');
   }
 
   public function test_a_reference_whose_outbox_row_is_gone_fails_the_subscriber_not_silently(): void {

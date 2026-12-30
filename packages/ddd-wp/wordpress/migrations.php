@@ -280,11 +280,11 @@ function ddd_explicit_migrations(): array {
 
 /**
  * Schema v10, durable contracts (register section 8 wave 3, 3.4-3.8, 5.3;
- * rulings on statuses and rollback; called "v8" in the wave 3 records, before
- * the renumberings above). Additive only: new tables, nullable or defaulted columns,
+ * ruling on statuses; called "v8" in the wave 3 records, before the
+ * renumberings above). Additive only: new tables, nullable or defaulted columns,
  * one UNIQUE key over a column that starts NULL. Nothing is renamed,
- * narrowed or deleted, so a 0.6 winner keeps running on the v10 tables after
- * a rollback (it tolerates installed > DDD_SCHEMA_VERSION, B18).
+ * narrowed or deleted, so requests still running 0.6 during the upgrade keep
+ * working on the v10 tables (they tolerate installed > DDD_SCHEMA_VERSION, B18).
  *
  * 1. Tables ddd_wakeups, ddd_delivery_ledger, ddd_relay_pauses (dbDelta).
  * 2. Columns: outbox claim_token; long_processes version (default 1),

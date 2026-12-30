@@ -75,7 +75,7 @@ final class WpProcessWakeE2ETest extends V8TestCase {
     self::assertSame('pending', $intent['status']);
     $actions = $this->pendingActions('ddd8it_await_timeout');
     self::assertSame([['process_id' => $id, 'step_index' => 0]], array_column($actions, 'args'));
-    self::assertGreaterThan(time() + 3500, $actions[0]->due, 'future-dated: a rolled-back 0.6 winner fires it when due');
+    self::assertGreaterThan(time() + 3500, $actions[0]->due, 'future-dated to its due time');
 
     $this->runAction($actions[0]->id);
 

@@ -917,8 +917,7 @@ arrives on the next request, through the existing migration trigger.
   [wiring](wiring-a-consumer.md#workflows-that-wait). As with any new class,
   release a consumer that uses it only to boxes that have this framework
   version: one that falls back to 0.9.5 fails to load the handler, and its
-  waiting runs stay parked until 0.9.6 is back
-  ([rollback](runbooks/rollback.md)).
+  waiting runs stay parked until 0.9.6 is back.
 - A consumer that parks runs itself, by answering `waiting` and releasing the
   work item, keeps working. Such a run has no stored wait, so once it is
   released its phase completes without being asked.
@@ -948,8 +947,7 @@ arrives on the next request, through the existing migration trigger.
   has. One that was released from waiting several times under 0.9.6 has fewer
   tries left, because 0.9.6 counted each wait. One left over from 0.9.5 gets up
   to three real tries, because 0.9.5 counted failures without running it again.
-- **Rolling back to 0.9.6** can give a failing step up to two more tries
-  ([rollback](runbooks/rollback.md)).
+- **Rolling back to 0.9.6** can give a failing step up to two more tries.
 
 ## After 0.9.7 (external effects on WordPress — schema v14)
 
@@ -973,3 +971,8 @@ arrives on the next request, through the existing migration trigger.
   `AwaitAll::keyed()` and `IPrecheckAwait`.** They worked before, but the
   README said that they were not supported. The conformance suite now runs
   them there.
+- **A site can no longer go back to 0.6**
+  ([ADR 0033](adr/0033-a-site-does-not-go-back-to-0-6.md)). The command
+  `wp ddd drain --before-rollback` and the rollback guide are gone. Remove the
+  command from deploy scripts that call it. Upgrading from 0.6 works as before,
+  and so do sites where another plugin still bundles a 0.6 copy.

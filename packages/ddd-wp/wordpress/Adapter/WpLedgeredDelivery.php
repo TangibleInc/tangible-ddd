@@ -65,9 +65,6 @@ use TangibleDDD\Runtime\SystemClock;
  * and an id-less payload is noted once per hook per request. Raw
  * `add_action` callbacks are outside the guarantee, as documented.
  *
- * `{prefix}_ddd_redeliver` has no callback under 0.6: pending redeliveries
- * are lost on rollback unless `wp ddd drain --before-rollback` ran first.
- *
  * Budgets (wave 5 coordinator decision; budget()): a listener (every DDD
  * subscriber that is not a process ignition or resume) gets ONE attempt,
  * the 0.6 behaviour: its first throw is recorded as exhausted with the
@@ -169,14 +166,10 @@ final class WpLedgeredDelivery {
 
   /**
    * Facts with a `failed` subscriber and no pending or running
-   * `{prefix}_ddd_redeliver` action: what a 0.6 winner would never retry
-   * (WpRollbackDrain counts them as remaining).
+   * `{prefix}_ddd_redeliver` action.
+   *
+   * @return list<array{event_id: string, attempts: int, updated_at: string, redelivery: array<string, mixed>}>
    */
-  public static function orphan_count(IDDDConfig $config, int $limit = 1000): int {
-    return WpSchema::is_v10($config) ? count(self::orphans($config, $limit)) : 0;
-  }
-
-  /** @return list<array{event_id: string, attempts: int, updated_at: string, redelivery: array<string, mixed>}> */
   private static function orphans(IDDDConfig $config, int $limit): array {
     if (!function_exists('as_has_scheduled_action')) {
       return [];
@@ -283,8 +276,8 @@ final class WpLedgeredDelivery {
    * it still spends one attempt per redelivery, so the delivery budget
    * bounds it: at the budget it is exhausted without a compensation (there
    * is no callback to take one from). Without this, such a row would stay
-   * `failed` with an unchanged updated_at and every relay tick and drain
-   * round would re-schedule a redelivery that does nothing.
+   * `failed` with an unchanged updated_at and every relay tick would
+   * re-schedule a redelivery that does nothing.
    *
    * @param array<string, mixed> $wrapped
    */

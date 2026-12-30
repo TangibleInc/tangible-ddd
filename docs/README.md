@@ -30,7 +30,6 @@ Three places explain *why*, and each kind of reason has one home:
 | [CHANGELOG](../CHANGELOG.md) | The 0.9.2 entry: the package split, fixes, behaviour changes, new APIs and the migration steps |
 | [Using 0.9 on Symfony](../examples/symfony/README.md) | Installing and configuring `TangibleDddBundle` (ddd-symfony) on Postgres 16 |
 | [Using 0.9 on plain PHP](../examples/plain-php-durable/README.md) | The PDO default over a connection the host owns (MySQL 8) |
-| [Rollback runbook](runbooks/rollback.md) | Rolling a WordPress site back from 0.9 to 0.6.x |
 | [Extraction contract register](extraction/contract-register.md) | The ports, scenarios and waves of the 0.9 extraction, with the wave notes it points to |
 | [This documentation map](README.md) | Status vocabulary and navigation |
 | [Glossary](../GLOSSARY.md) | The framework's ubiquitous language: one canonical term per concept, with the names to avoid |

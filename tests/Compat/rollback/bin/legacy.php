@@ -1,11 +1,11 @@
 <?php
 /**
  * One php process with a LEGACY tangible-ddd (0.6.x) as the site's only
- * copy: the rollback winner of register 7.3. Boots WordPress against the
+ * copy: the site before the upgrade in register 7.3. Boots WordPress against the
  * test database WITHOUT N (no N autoloader is ever included), then the
  * legacy copy's own vendor/autoload.php (its loader's late branch makes it
  * the winner and loads its procedural files) and its Action Scheduler,
- * composes the rollback consumer the way a 0.6 plugin does (0.6 classes,
+ * composes the fixture consumer the way a 0.6 plugin does (0.6 classes,
  * 0.6 hooks), runs ONE operation and prints one JSON object.
  *
  *   DDD_ROLLBACK_LEGACY_DIR=<legacy copy> php bin/legacy.php <op> <base64 json args>
@@ -186,54 +186,6 @@ try {
         $fact->integration_payload(), (string) ($args['correlation'] ?? '44444444-4444-4444-8444-444444444444'), 1, (string) $args['event_id']
       ));
       $emit(['ok' => true]);
-      break;
-
-    case 'run_due':
-      // One Action Scheduler queue pass of this consumer: every pending
-      // action on its hooks that is due on the wall clock (async: always),
-      // round after round, at most $rounds rounds.
-      $ran = [];
-      $failed = [];
-      add_action('action_scheduler_failed_execution', static function ($id, $e) use (&$failed) {
-        $failed[] = "$id: " . $e->getMessage();
-      }, 10, 2);
-      $seen = [];
-      for ($round = 0; $round < (int) ($args['rounds'] ?? 5); $round++) {
-        $rows = $wpdb->get_results($wpdb->prepare(
-          "SELECT action_id, hook FROM `{$wpdb->prefix}actionscheduler_actions`
-            WHERE status = 'pending' AND hook LIKE %s AND scheduled_date_gmt <= %s ORDER BY scheduled_date_gmt ASC, action_id ASC",
-          $wpdb->esc_like(RbConsumer::PREFIX . '_') . '%',
-          gmdate('Y-m-d H:i:s')
-        ));
-        $fresh = array_values(array_filter((array) $rows, static fn ($r) => !isset($seen[(int) $r->action_id])));
-        if ($fresh === []) {
-          break;
-        }
-        foreach ($fresh as $r) {
-          $seen[(int) $r->action_id] = true;
-          ActionScheduler::runner()->process_action((int) $r->action_id, 'ddd-rollback-legacy');
-          $ran[] = (string) $r->hook;
-        }
-      }
-      $emit(['ran' => $ran, 'failed' => $failed]);
-      break;
-
-    case 'decode':
-      // Every process row through the 0.6 repository (hydration = decode).
-      $out = [];
-      foreach ((array) $wpdb->get_col("SELECT id FROM `{$config->table('long_processes')}` ORDER BY id") as $id) {
-        try {
-          $p = $repository->find((int) $id);
-          $out[(int) $id] = ['ok' => true, 'class' => $p === null ? null : get_class($p), 'status' => $p?->status(), 'step' => $p?->current_step_index()];
-        } catch (Throwable $e) {
-          $out[(int) $id] = ['ok' => false, 'error' => get_class($e) . ': ' . $e->getMessage()];
-        }
-      }
-      $emit(['processes' => $out]);
-      break;
-
-    case 'stats':
-      $emit(['stats' => $outbox->get_stats(), 'purged' => !empty($args['purge']) ? $outbox->purge_completed((int) $args['purge']) : null]);
       break;
 
     case 'audit':

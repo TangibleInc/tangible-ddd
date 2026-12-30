@@ -21,15 +21,13 @@ use TangibleDDD\WordPress\Adapter\WpdbOutboxStore;
 use TangibleDDD\WordPress\Adapter\WpLedgeredDelivery;
 use TangibleDDD\WordPress\Adapter\WpOperatorView;
 use TangibleDDD\WordPress\Adapter\WpRelayTick;
-use TangibleDDD\WordPress\Adapter\WpRollbackDrain;
 
 use function TangibleDDD\WordPress\integration_action;
 use function TangibleDDD\WordPress\register_delivery_hooks;
 
 /**
- * The wp relay tick (`{prefix}_outbox_process`, `wp ddd relay --once`),
- * the operator view (`wp ddd ops`) and the pre-rollback drain
- * (`wp ddd drain --before-rollback`).
+ * The wp relay tick (`{prefix}_outbox_process`, `wp ddd relay --once`) and
+ * the operator view (`wp ddd ops`).
  */
 final class WpRelayTickV8Test extends V8TestCase {
 
@@ -157,25 +155,5 @@ final class WpRelayTickV8Test extends V8TestCase {
     self::assertSame(1, $report->restored);
     self::assertCount(1, $this->pendingActions('ddd8it_ddd_redeliver'));
     self::assertStringContainsString('1 lost redeliveries re-scheduled', $report->summary());
-  }
-
-  public function test_the_pre_rollback_drain_runs_every_pending_redelivery_to_an_end(): void {
-    $this->retryListeners();
-    $down = 2;
-    $runs = 0;
-    integration_action(V8Fact::class, static function () use (&$down, &$runs): void {
-      $runs++;
-      if ($down-- > 0) {
-        throw new \RuntimeException('down');
-      }
-    });
-    register_delivery_hooks($this->config);
-    do_action(V8Fact::integration_action(), IntegrationEnvelope::wrap(['n' => 1], '44444444-4444-4444-8444-444444444444', 1, 'f1000000-0000-4000-8000-000000000001'));
-    self::assertCount(1, $this->pendingActions('ddd8it_ddd_redeliver'), 'a future-dated redelivery a 0.6 winner would lose');
-
-    $result = (new WpRollbackDrain($this->config))->run();
-
-    self::assertSame(['ran' => 2, 'remaining' => 0, 'rounds' => 2], $result);
-    self::assertSame(3, $runs, 'failed, failed on the first redelivery, delivered on the second');
   }
 }
