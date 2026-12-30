@@ -949,7 +949,7 @@ arrives on the next request, through the existing migration trigger.
   to three real tries, because 0.9.5 counted failures without running it again.
 - **Rolling back to 0.9.6** can give a failing step up to two more tries.
 
-## After 0.9.7 (external effects on WordPress — schema v14)
+## 0.9.8 (lost connections and deadlocks, external effects on WordPress — schema v14)
 
 - **A command that loses its database connection or a deadlock inside its
   transaction now fails** with `TransactionFailed` on WordPress, and nothing of
