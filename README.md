@@ -234,8 +234,11 @@ An effect that needs no services can implement `IExternalEffectCommand` and hold
 ### Operator view and CLI
 
 ```sh
-wp ddd ops                                    # every layer: relay, delivery, wakeup, process, effect
+wp ddd ops                                    # every layer: relay, delivery, wakeup, process, workflow, effect
 wp ddd ops --layer=delivery --format=json
+wp ddd ops --consumer=acme_orders --retry=<event id>               # relay a waiting event now
+wp ddd ops --consumer=acme_orders --replay=12                      # dead letter 12 back into the outbox (--discard drops it)
+wp ddd ops --consumer=acme_orders --redeliver='<subscriber id> @ <event id>'   # run a listener that is out of attempts AGAIN
 wp ddd ops --consumer=acme_orders --rearm=timeout:42:3            # re-arm an exhausted wakeup
 wp ddd ops --consumer=acme_orders --abandon='<subscriber id> @ <event id>'
 wp ddd ops --consumer=acme_orders --resume-stranded=42
@@ -245,7 +248,7 @@ wp ddd relay --once                           # one relay tick: outbox batch, wa
 wp ddd drain --before-rollback                # before any rollback to 0.6.x (docs/runbooks/rollback.md)
 ```
 
-Each row lists attempts against budget, the last error and the repairs that apply. There is no daemon: Action Scheduler drives delivery, and `wp ddd relay --once` from cron adds the re-projection and the stranded scan.
+Each row lists attempts against budget, the last error and the repairs that apply. A repair is a flag that takes the row's key. Before `--redeliver`, check what the listener's command did: it may have partly run, and an effect's failure command may already have been sent. Failed workflows are listed without a repair, because the library has no command that runs one again. There is no daemon: Action Scheduler drives delivery, and `wp ddd relay --once` from cron adds the re-projection and the stranded scan.
 
 ## Runtime model
 

@@ -148,6 +148,26 @@ final class WpLedgeredDelivery {
   }
 
   /**
+   * Operator repair (`wp ddd ops --redeliver=<pair>`): run a subscriber that
+   * is out of attempts again, with all of them back. The fact is redelivered
+   * now, and its other subscribers skip it. When Action Scheduler does not
+   * store that redelivery, the relay tick schedules it
+   * (restore_redeliveries()).
+   *
+   * @return bool false when the pair is not exhausted, or its fact was not stored with it
+   */
+  public static function redeliver_exhausted(IDDDConfig $config, string $subscriberId, string $eventId): bool {
+    $args = (new WpDeliveryLedger($config->prefix()))->reopen($subscriberId, $eventId);
+    if ($args === null) {
+      return false;
+    }
+    if (function_exists('as_schedule_single_action')) {
+      as_schedule_single_action(self::clock()->now()->getTimestamp(), $config->hook('ddd_redeliver'), $args, $config->as_group('outbox'));
+    }
+    return true;
+  }
+
+  /**
    * Facts with a `failed` subscriber and no pending or running
    * `{prefix}_ddd_redeliver` action: what a 0.6 winner would never retry
    * (WpRollbackDrain counts them as remaining).

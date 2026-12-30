@@ -167,6 +167,13 @@ final class WpdbOutboxAdministration implements IOutboxAdministration, IOutboxRo
     return $id === null ? null : (string) $id;
   }
 
+  /** The integer id RetryDeliveryCommand takes, for the event id the operator view shows. */
+  public function row_id_of(string $event_id): ?int {
+    $db = self::db();
+    $id = $db->get_var($db->prepare("SELECT id FROM `{$this->outbox()}` WHERE event_id = %s", $event_id));
+    return $id === null ? null : (int) $id;
+  }
+
   private function reset_row(string $event_id): void {
     $db = self::db();
     $reset = [
