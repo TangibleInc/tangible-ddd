@@ -79,10 +79,10 @@ The winner is authoritative. `TANGIBLE_DDD_VERSION` and the dashboard can show a
   - A NULL or failed `GET_LOCK` can run a process step unlocked.
   - `#[StartsOn]` ignition is check-then-insert again, so two concurrent deliveries can ignite twice.
   - Facts that 0.6 writes are delayed twice again (tangible-cred's `EndpointAuthRefresh` and `BehaviourWorkflowReschedule`). Facts that 0.9 wrote keep their single delay.
-- **D3 awaits and alarms.** On WordPress, keyed awaits (`AwaitEvent::keyed`, `AwaitAll::keyed`), `AwaitAny` and a dynamic `AwaitAll` are not supported (register section 4, wp `-`), because 0.6 cannot decode them. A WordPress consumer that used them anyway has processes that 0.6 cannot resume. `AwaitAlarm` does run on WordPress, but 0.6 does not know the class: it reads a process suspended on one as having no await, and the rollback fixtures do not cover what its alarm then does. Before switching, list such processes:
+- **Newer awaits.** 0.6 does not know `AwaitAny`, `AwaitAlarm` or `AwaitAll::keyed()`, so it cannot resume a process that waits on one. It does read `AwaitEvent::keyed()`, **but without the key**: such a process goes on with the next event of that class, whichever order or learner it is about, unless its `$criteria` say otherwise. No test covers these cases. Before switching, list such processes and let them finish or fail them:
 
   ```sh
-  wp db query "SELECT id, process_class FROM $(wp db prefix)<consumer prefix>_long_processes WHERE status = 'suspended' AND await_mechanism LIKE '%AwaitAlarm%'"
+  wp db query "SELECT id, process_class FROM $(wp db prefix)<consumer prefix>_long_processes WHERE status = 'suspended' AND (await_mechanism LIKE '%AwaitAlarm%' OR await_mechanism LIKE '%AwaitAny%' OR await_mechanism LIKE '%await_key%')"
   ```
 
 - **Workflow runs that wait stay parked.** Their wakes have no callback, so each one that comes due shows as a failed `{prefix}_ddd_workflow_wake` action. The wake's own row stays pending, so nothing is lost. 0.9.5 repeats such an action on every relay tick.

@@ -45,8 +45,11 @@ final class WpCatalogueConformance extends TestCase {
     'worker.no-leak',
   ];
 
-  /** Register section 8, wave 4, wp (4 ids, D1 since ADR 0031; D10 and the D3 ids are `-` on wp, O9 and CR-W4C4-1). */
-  private const WP_WAVE_4 = ['process.alarm-long', 'codec.large-payload', 'decode.unknown-class', 'effect.journal-reuse'];
+  /** Register section 8, wave 4, wp (7 ids, D1 since ADR 0031; D10 is `-` on wp, O9). */
+  private const WP_WAVE_4 = [
+    'process.alarm-long', 'codec.large-payload', 'decode.unknown-class', 'effect.journal-reuse',
+    'process.await-keyed-precheck', 'process.await-any-cancellation', 'process.await-all-dynamic',
+  ];
 
   /** Register section 8, wave 5, wp (3 ids, CR-W5C5-1, E2 since ADR 0031; AW2 is `-` on wp, cross-consumer is sf only). */
   private const WP_WAVE_5 = ['process.resume-cause', 'workflow.item-deterministic-id', 'effect.performed-not-recorded'];
@@ -79,7 +82,7 @@ final class WpCatalogueConformance extends TestCase {
   public function test_wp_wave_4_matches_register_section_8(): void {
     self::assertEqualsCanonicalizing(self::WP_WAVE_4, ScenarioCatalogue::first_due_at('wp', 4));
     self::assertEqualsCanonicalizing([...self::WP_WAVE_2, ...self::WP_WAVE_3, ...self::WP_WAVE_4], ScenarioCatalogue::due_by('wp', 4));
-    foreach (['workflow.fact-ignition-once', 'wakeup.post-commit', 'process.await-keyed-precheck', 'process.await-any-cancellation', 'process.await-all-dynamic'] as $outOfScope) {
+    foreach (['workflow.fact-ignition-once', 'wakeup.post-commit'] as $outOfScope) {
       self::assertNotContains($outOfScope, ScenarioCatalogue::due_by('wp', 4), "$outOfScope is - on wp");
     }
   }
