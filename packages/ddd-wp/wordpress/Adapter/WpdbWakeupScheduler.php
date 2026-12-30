@@ -17,21 +17,18 @@ use TangibleDDD\Runtime\Support\Log;
 use TangibleDDD\Runtime\SystemClock;
 
 /**
- * The wp IWakeupScheduler on schema v10 (register 3.6, 5.1, 5.3; ruling on
- * rollback with pending durable rows).
+ * The wp IWakeupScheduler on schema v10 (register 3.6, 5.1, 5.3).
  *
  * The `{prefix}_ddd_wakeups` row is the recovery ledger and the fencing
  * source. Every intent is ALSO projected to Action Scheduler at schedule
- * time, future-dated to due_at, on the legacy hook with the legacy
- * ASSOCIATIVE args (R4), in the consumer's `processes` group, so a
- * rolled-back 0.6 winner still fires every pending timeout and
- * continuation, future-dated ones included (B16):
+ * time, future-dated to due_at, on the 0.6 hook with the 0.6 ASSOCIATIVE
+ * args (R4), in the consumer's `processes` group, so the actions a 0.6 copy
+ * queued before an upgrade and the ones queued here are the same:
  *
  * - Timeout     → `{prefix}_await_timeout`    ['process_id' => int, 'step_index' => int]
  * - Continue    → `{prefix}_process_continue` ['process_id' => int]
  *                 (enqueued async when due now or earlier, as 0.6 did)
  * - ResumeRetry → `{prefix}_ddd_wakeup`       ['key' => idempotency key]
- *                 (no 0.6 callback: lost on rollback, like redeliveries)
  * - Continue of a workflow wait (no process id, key `wait:…`)
  *               → `{prefix}_ddd_workflow_wake` ['key' => idempotency key]
  *                 (no callback before schema v12: such a run stays parked)
@@ -307,17 +304,12 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
    * Never re-projects while a pending or running action exists for the
    * same hook and args. Exhausted rows are left alone.
    *
-   * $ignoreBackoff (the pre-rollback drain): also re-project pending
-   * intents whose retry backoff is not due yet, future-dated to their
-   * due_at, so a wake that just failed (its action is gone) is still on its
-   * legacy hook when a 0.6 winner takes over.
-   *
    * $workflowWaitsOnly: leave the intents of processes alone (a consumer whose
    * process repository is its own never had them re-projected here).
    *
    * @return int intents re-projected
    */
-  public function reproject(\DateTimeImmutable $now, int $limit = 100, bool $ignoreBackoff = false, bool $workflowWaitsOnly = false): int {
+  public function reproject(\DateTimeImmutable $now, int $limit = 100, bool $workflowWaitsOnly = false): int {
     $db = self::db();
     $at = self::utc($now);
     $only = $workflowWaitsOnly ? $db->prepare('idempotency_key LIKE %s AND ', $db->esc_like(WorkflowWaits::KEY_PREFIX) . '%') : '';
@@ -330,8 +322,8 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
     );
 
     $rows = $db->get_results("SELECT * FROM `{$this->table()}` WHERE $only" . $db->prepare(
-      "status = 'pending' AND (%d = 1 OR due_at <= %s) AND hook IS NOT NULL ORDER BY due_at ASC, id ASC LIMIT %d",
-      (int) $ignoreBackoff, $at, max(0, $limit)
+      "status = 'pending' AND due_at <= %s AND hook IS NOT NULL ORDER BY due_at ASC, id ASC LIMIT %d",
+      $at, max(0, $limit)
     ));
     if ($db->last_error !== '') {
       throw new \RuntimeException("reproject on {$this->table()} failed: {$db->last_error}");
@@ -350,30 +342,6 @@ class WpdbWakeupScheduler implements IWakeupScheduler {
         'reproject'
       );
       $n++;
-    }
-    return $n;
-  }
-
-  /**
-   * Pending intents with no pending or running Action Scheduler action on
-   * their hook (what a 0.6 winner would never fire); the pre-rollback drain
-   * counts them as remaining.
-   */
-  public function unprojected(int $limit = 1000): int {
-    $db = self::db();
-    $rows = $db->get_results($db->prepare(
-      "SELECT hook, args FROM `{$this->table()}` WHERE status = 'pending' AND hook IS NOT NULL ORDER BY id ASC LIMIT %d",
-      max(0, $limit)
-    ));
-    if ($db->last_error !== '') {
-      throw new \RuntimeException("unprojected on {$this->table()} failed: {$db->last_error}");
-    }
-    $n = 0;
-    foreach (is_array($rows) ? $rows : [] as $row) {
-      $args = json_decode((string) $row->args, true);
-      if (!as_has_scheduled_action((string) $row->hook, is_array($args) ? $args : [], $this->group())) {
-        $n++;
-      }
     }
     return $n;
   }

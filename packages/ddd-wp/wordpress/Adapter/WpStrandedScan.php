@@ -19,9 +19,9 @@ use TangibleDDD\Runtime\SystemClock;
  * For every `IProcessStore::find_stranded()` row:
  * - `scheduled`: if Action Scheduler already holds a pending or running
  *   `{prefix}_process_continue` action with the legacy args
- *   ['process_id' => id] (queued by a 0.6 copy, or by N before a
- *   rollback), NO intent is minted: the legacy args cannot carry the step
- *   index, so a second continuation would re-run a step after a rollback.
+ *   ['process_id' => id] (queued by a 0.6 copy before the upgrade), NO
+ *   intent is minted: the legacy args cannot carry the step index, so a
+ *   second continuation could re-run a step.
  *   Otherwise a fresh Continue intent (continuation is stale-safe) is
  *   scheduled in its own transaction, which projects it to AS.
  * - `scheduled` with an `exhausted` wake (register 5.1): reported, never

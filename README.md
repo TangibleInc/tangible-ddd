@@ -11,7 +11,7 @@ From 0.9 it ships as four packages in this repository:
 | `tangible/ddd-symfony` | Symfony 7.4 on Postgres 16. Guide: [examples/symfony/README.md](examples/symfony/README.md) |
 | `tangible/ddd-conformance` | The shared scenario suite (development only) |
 
-0.9.2 is the first release of this layout. See [CHANGELOG.md](CHANGELOG.md) for what changed since 0.6.x and how to migrate. Rolling a site back to 0.6.x is covered by [docs/runbooks/rollback.md](docs/runbooks/rollback.md).
+0.9.2 is the first release of this layout. See [CHANGELOG.md](CHANGELOG.md) for what changed since 0.6.x and how to migrate. A site cannot go back to 0.6.x after the upgrade ([ADR 0033](docs/adr/0033-a-site-does-not-go-back-to-0-6.md)).
 
 For unpublished Symfony packages, follow the [consumer installation guide](examples/symfony/README.md#1-install):
 Composer path repositories need a checkout, so the application's install/update
@@ -260,7 +260,6 @@ wp ddd ops --consumer=acme_orders --resume-stranded=42
 wp ddd ops --consumer=acme_orders --fail-stranded=42 --reason='card expired' --compensate
 wp ddd ops --consumer=acme_orders --invalidate=charge-order:42 --reason='refunded by hand'   # the next send charges AGAIN
 wp ddd relay --once                           # one relay tick: outbox batch, wakeup re-projection, stranded scan
-wp ddd drain --before-rollback                # before any rollback to 0.6.x (docs/runbooks/rollback.md)
 ```
 
 Each row lists attempts against budget, the last error and the repairs that apply. A repair is a flag that takes the row's key. Before `--redeliver`, check what the listener's command did: it may have partly run, and an effect's failure command may already have been sent. Failed workflows are listed without a repair, because the library has no command that runs one again. There is no daemon: Action Scheduler drives delivery, and `wp ddd relay --once` from cron adds the re-projection and the stranded scan.
@@ -296,7 +295,7 @@ For a prefix such as `acme_orders`, the framework maintains these WordPress tabl
 - from schema v13: `acme_orders_behaviour_workflow_passes`
 - from schema v14: `acme_orders_ddd_effect_journal`; never delete its rows, an effect without one is performed again
 
-Schema v8 (`command_audit.intents`, shared with 0.6.13) and v10 to v14 are additive only, and a 0.6 copy tolerates them.
+Schema v8 (`command_audit.intents`, shared with 0.6.13) and v10 to v14 are additive only, so requests that are still running 0.6 during the upgrade keep working.
 
 ### The outbox on your own connection
 
@@ -343,7 +342,7 @@ every red step.
 | `wp-integration` (full) | the WordPress integration suite in a real WordPress | Docker, MySQL 8.0, datastream |
 | `conformance-wp` (full) | every scenario on the WordPress host | Docker, MySQL 8.0, datastream |
 | `core-pdo` (full) | PDO adapters + every scenario on the PDO host in both prepare modes + the two-process example | MySQL 8.0 |
-| `compat` (full) | cs, release artifact, loader cases (7.2) and rollback against real 0.6.2/0.6.5/0.6.6 installs (7.3) | Docker, MySQL 8.0, datastream, network |
+| `compat` (full) | cs, release artifact, loader cases (7.2) and the upgrade from real 0.6.2/0.6.5/0.6.6 installs (7.3) | Docker, MySQL 8.0, datastream, network |
 | `wp-integration-maria`, `conformance-wp-maria` (full) | the two WordPress suites again, on MariaDB | Docker, MariaDB 11.4, datastream |
 | `wp-integration-floor` (full) | the WordPress integration suite on the floor release (`WP_FLOOR_VERSION`, ADR 0021) | Docker, MySQL 8.0, datastream |
 
@@ -404,7 +403,6 @@ every red step.
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): 0.9.2 changes, migration from 0.6.x
-- [Rollback runbook](docs/runbooks/rollback.md)
 - [Symfony guide](examples/symfony/README.md) and [plain-PHP guide](examples/plain-php-durable/README.md)
 - [Documentation map](docs/README.md)
 - [Wiring a consumer](docs/wiring-a-consumer.md)

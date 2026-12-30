@@ -134,7 +134,19 @@ final class WpDeliveryV8Test extends V8TestCase {
     self::assertSame([], $this->pendingActions('ddd8it_ddd_redeliver'));
   }
 
-  public function test_a_lost_redelivery_is_restored_by_the_relay_tick_and_held_against_the_drain(): void {
+  /** Runs every pending redelivery now, and the ones they schedule, until none is left. Returns how many ran. */
+  private function runRedeliveries(): int {
+    for ($ran = 0; $ran < 20; $ran++) {
+      $next = $this->pendingActions('ddd8it_ddd_redeliver')[0] ?? null;
+      if ($next === null) {
+        return $ran;
+      }
+      \ActionScheduler::runner()->process_action($next->id, 'ddd-v8-test');
+    }
+    self::fail('the redeliveries never end');
+  }
+
+  public function test_a_lost_redelivery_is_restored_by_the_relay_tick(): void {
     $this->retryListeners();
     $down = 99;
     $this->listen('a', $down);
@@ -149,24 +161,19 @@ final class WpDeliveryV8Test extends V8TestCase {
 
     // Action Scheduler failed (or lost) the redelivery: nothing is pending.
     as_unschedule_all_actions('ddd8it_ddd_redeliver');
-    $drain = new \TangibleDDD\WordPress\Adapter\WpRollbackDrain($this->config);
-    self::assertSame(['ran' => 0, 'remaining' => 1, 'rounds' => 0], $drain->run(0), 'the drain counts a failed pair with no redelivery as remaining');
-
     self::assertSame(1, WpLedgeredDelivery::restore_redeliveries($this->config, $clock->now()));
     $restored = $this->pendingActions('ddd8it_ddd_redeliver');
     self::assertSame(['hook' => $this->hook, 'event_class' => V8Fact::class, 'payload' => $this->wrapped()], $restored[0]->args);
     self::assertSame($clock->now()->getTimestamp() + 30, $restored[0]->due, 'at the backoff after the last failure');
     self::assertSame(0, WpLedgeredDelivery::restore_redeliveries($this->config, $clock->now()), 'never while one is pending');
 
-    as_unschedule_all_actions('ddd8it_ddd_redeliver');
-    $result = $drain->run(10);
-    self::assertSame(0, $result['remaining'], 'the drain restores lost redeliveries and runs them to the budget');
+    self::assertSame(4, $this->runRedeliveries(), 'the restored redelivery and its successors end at the budget');
     [$a] = WpLedgeredDelivery::subscribers($this->hook);
     self::assertTrue($this->ledger()->exhausted($a, self::EVENT_ID));
     self::assertSame(5, $this->runs['a']);
   }
 
-  public function test_a_failed_subscriber_that_is_no_longer_bound_spends_its_budget_and_the_drain_ends(): void {
+  public function test_a_failed_subscriber_that_is_no_longer_bound_spends_its_budget_and_ends(): void {
     $this->retryListeners();
     $down = 99;
     $this->listen('a', $down);
@@ -194,9 +201,7 @@ final class WpDeliveryV8Test extends V8TestCase {
     self::assertStringContainsString('not bound', (string) $this->ledger()->last_error($a, self::EVENT_ID));
     self::assertCount(1, $this->pendingActions('ddd8it_ddd_redeliver'));
 
-    $result = (new \TangibleDDD\WordPress\Adapter\WpRollbackDrain($this->config))->run();
-    self::assertSame(0, $result['remaining'], 'the drain terminates');
-    self::assertSame(2, $result['ran'], 'attempts 4 and 5');
+    self::assertSame(2, $this->runRedeliveries(), 'attempts 4 and 5');
     self::assertTrue($this->ledger()->exhausted($a, self::EVENT_ID));
     self::assertSame(['a' => 1], $this->runs, 'the unbound callback never ran again');
     self::assertSame(0, WpLedgeredDelivery::restore_redeliveries($this->config));
@@ -226,7 +231,8 @@ final class WpDeliveryV8Test extends V8TestCase {
     [$action] = $this->pendingActions('ddd8it_ddd_redeliver');
     \ActionScheduler::runner()->process_action($action->id, 'ddd-v8-test');
     self::assertSame(['a' => 1], $this->runs);
-    self::assertSame(0, (new \TangibleDDD\WordPress\Adapter\WpRollbackDrain($this->config))->run()['remaining']);
+    self::assertSame(0, WpLedgeredDelivery::restore_redeliveries($this->config));
+    self::assertSame([], $this->pendingActions('ddd8it_ddd_redeliver'));
   }
 
   public function test_an_undecodable_fact_exhausts_a_subscriber_without_its_compensation(): void {

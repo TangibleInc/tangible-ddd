@@ -16,16 +16,15 @@ use TangibleDDD\Tests\Compat\Rollback\Fixtures\RbOrderSaga;
 use TangibleDDD\Tests\Compat\Rollback\Support\RollbackTestCase;
 
 /**
- * Register 7.3, the three sequence fixtures.
+ * Register 7.3, the three sequence fixtures of an upgrade.
  *
- * (1) upgrade → stranded scan → rollback → drain: the scan mints no second
+ * (1) upgrade → stranded scan → drain: the scan mints no second
  *     `{prefix}_process_continue` for a row whose 0.6 action is queued
- *     (the legacy `['process_id']` arg cannot carry a step index, so a
- *     duplicate would re-run a step after the rollback), and no step
- *     re-runs.
- * (2) upgrade → rollback → a 0.6 ignition → roll-forward → redelivery of
- *     the same fact: no second process (insertIgnited's
- *     ignited_by_event_id check for rows a 0.6 copy wrote).
+ *     (the 0.6 `['process_id']` arg cannot carry a step index, so a
+ *     duplicate would re-run a step), and no step re-runs.
+ * (2) N installs its schema → a 0.6 request that was still running ignites
+ *     a process → redelivery of the same fact to N: no second process
+ *     (insertIgnited's ignited_by_event_id check for rows a 0.6 copy wrote).
  * (3) upgrade with 0.6-queued continuations and timeouts: the v10 migration
  *     backfills their intent rows, and N neither re-projects them nor
  *     loses them.
@@ -35,7 +34,7 @@ use TangibleDDD\Tests\Compat\Rollback\Support\RollbackTestCase;
 final class SequencesRollback extends RollbackTestCase {
 
   #[DataProvider('legacyVersions')]
-  public function test_sequence_1_upgrade_stranded_scan_rollback_drain_runs_no_step_twice(string $version): void {
+  public function test_sequence_1_the_stranded_scan_after_an_upgrade_runs_no_step_twice(string $version): void {
     $legacy = $this->legacy($version);
     $legacy->run('migrate');
     $this->legacyIdBase();
@@ -54,31 +53,30 @@ final class SequencesRollback extends RollbackTestCase {
     self::assertCount(1, $this->pending('process_continue'), 'no duplicate process_continue was minted');
     self::assertSame([], $this->rows("SELECT id FROM `{$this->table('ddd_wakeups')}` WHERE process_id = $hop"), 'no intent minted beside the 0.6 action');
 
-    // Rollback, then the legacy winner drains.
-    $legacy->run('migrate');
-    $due = $legacy->run('run_due');
-    self::assertSame([], $due['failed'], json_encode($due));
-    self::assertSame(1, RbJournal::count('hop:first:s1'), 'no step re-ran');
-    self::assertLessThanOrEqual(1, count($this->pending('process_continue')), 'never two continuations for one row');
+    // N runs the 0.6 action.
+    self::assertSame([], $this->nDrain()['failed']);
+    self::assertSame([1, 1], [RbJournal::count('hop:first:s1'), RbJournal::count('hop:second:s1')], 'each step ran once');
+    self::assertSame('completed', $this->processRow($hop)['status']);
+    self::assertSame([], $this->pending('process_continue'));
   }
 
   #[DataProvider('legacyVersions')]
-  public function test_sequence_2_a_0_6_ignition_between_rollback_and_roll_forward_is_not_repeated(string $version): void {
+  public function test_sequence_2_an_ignition_by_a_0_6_request_after_the_upgrade_is_not_repeated(string $version): void {
     $legacy = $this->legacy($version);
     $eventId = 'e3000000-0000-4000-8000-000000000002';
 
-    // Upgrade.
+    // N has migrated the tables.
     $this->nInstall();
     $this->nBoot();
 
-    // Rollback: the 0.6 winner ignites from the fact (no ignition_key, no start_path).
-    $legacy->run('migrate');
+    // A request that started on 0.6 ignites from the fact (no ignition_key, no start_path).
+    $legacy->run('migrate'); // its own boot check, which leaves the newer schema alone
     $legacy->run('deliver', ['class' => RbOrderPlaced::class, 'params' => ['s2'], 'event_id' => $eventId]);
     $rows = $this->rows("SELECT id, ignition_key, start_path FROM `{$this->table('long_processes')}`");
     self::assertCount(1, $rows);
     self::assertSame([null, null], [$rows[0]['ignition_key'], $rows[0]['start_path']]);
 
-    // Roll forward, and the same fact is redelivered to N.
+    // The same fact is redelivered to N.
     $this->nUpgrade();
     do_action(RbOrderPlaced::integration_action(), IntegrationEnvelope::wrap((new RbOrderPlaced('s2'))->integration_payload(), Uuid::v4(), 1, $eventId));
 

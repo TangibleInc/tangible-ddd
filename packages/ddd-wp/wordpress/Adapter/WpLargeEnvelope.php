@@ -26,12 +26,9 @@ use TangibleDDD\Application\Events\IntegrationEnvelope;
  * reference form (outside the guarantee, as documented). Redelivery args
  * keep the reference form, so they also fit.
  *
- * Rollback (register 7.3): a 0.6 winner cannot resolve a reference; a
- * pending by-reference action is N-only, like `{prefix}_ddd_redeliver`.
- * `wp ddd drain --before-rollback` runs due integration actions too. The
- * outbox row must outlive its action: purge only removes `completed` rows
- * older than the retention window, so a by-reference fact delayed beyond
- * that window can lose its payload (logged as a failed attempt).
+ * The outbox row must outlive its action: purge only removes `completed`
+ * rows older than the retention window, so a by-reference fact delayed
+ * beyond that window can lose its payload (logged as a failed attempt).
  */
 final class WpLargeEnvelope {
 

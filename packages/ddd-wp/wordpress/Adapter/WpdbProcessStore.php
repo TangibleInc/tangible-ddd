@@ -27,7 +27,7 @@ use TangibleDDD\Runtime\SystemClock;
  *   (`ddd_ign_` + md5(prefix|class|event_id), the name the 0.6.7 hotfix also
  *   takes) it first looks for a row of the class that a 0.6 copy ignited
  *   with this event (ignited_by_event_id = event, start_path NULL: written
- *   between a rollback and a roll-forward), then INSERTs with
+ *   by a request that was still running 0.6 during the upgrade), then INSERTs with
  *   ignition_key = uuid5(event_id, process_class) under
  *   UNIQUE (process_class, ignition_key). Either hit, or a duplicate key
  *   (MySQL 1062 only), returns AlreadyIgnited and persists nothing. An
@@ -88,7 +88,7 @@ final class WpdbProcessStore implements IProcessStore {
         throw new ProcessStoreFailed("Ignition check for $processClass / $eventId failed: {$db->last_error}");
       }
       if ($seen !== null) {
-        return IgnitionResult::AlreadyIgnited; // a 0.6 copy ignited it (rollback window), or an unkeyed redelivery
+        return IgnitionResult::AlreadyIgnited; // a 0.6 copy ignited it during the upgrade, or an unkeyed redelivery
       }
       if ($key === null) {
         \TangibleDDD\Runtime\Support\Log::write(null, sprintf('[%s-process] ignition of %s by non-UUID event id %s: no ignition key, deduped by the ignited_by_event_id check under the ignition lock only', $this->config->prefix(), $processClass, $eventId), 'notice');

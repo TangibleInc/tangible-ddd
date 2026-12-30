@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Register 7.3: pending-row fixtures written by a legacy winner and drained
-  by N, and the reverse (rollback), with the N-only artifacts and the three
-  sequence fixtures. The fixtures live in tests/Compat/rollback; this file
-  is the suite entry `tests/harness/run.sh compat` runs (PK4-1), with the
-  installed legacy copies passed as DDD_ROLLBACK_LEGACY.
+  Register 7.3, the upgrade from 0.6: pending rows written by a legacy copy
+  and drained by N, and the three sequence fixtures. The fixtures live in
+  tests/Compat/rollback (going back to 0.6 was tested there too, until ADR
+  0033); this file is the suite entry `tests/harness/run.sh compat` runs
+  (PK4-1), with the installed legacy copies passed as DDD_ROLLBACK_LEGACY.
 
   Files end in Rollback.php, so neither phpunit.integration.xml nor the
   conformance suite loads them.

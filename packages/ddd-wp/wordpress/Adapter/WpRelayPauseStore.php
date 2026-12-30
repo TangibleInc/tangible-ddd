@@ -18,9 +18,8 @@ use TangibleDDD\Runtime\SystemClock;
  *
  * The 0.6 option `{prefix}_outbox_pauses` (holder => {selector, until}) is
  * READ beside the rows until it is drained: a hold set by a 0.6 copy (or
- * before the upgrade) keeps pausing the v10 relay, and holds written here
- * never touch the option, so a 0.6 winner after a rollback sees only its
- * own holds. The option's selectors are matched with the same glob rule (a
+ * before the upgrade) keeps pausing the v10 relay. Holds written here never
+ * touch the option. Its selectors are matched with the same glob rule (a
  * superset of 0.6's exact-or-`*` match).
  *
  * Errors: hold()/release() throw OutboxWriteFailed on a wpdb failure. A

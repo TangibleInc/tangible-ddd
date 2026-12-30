@@ -17,7 +17,7 @@ use TangibleDDD\Tests\Compat\Rollback\Fixtures\RbPaymentReceived;
 use TangibleDDD\Tests\Compat\Rollback\Support\RollbackTestCase;
 
 /**
- * Register 7.3, first half: pending rows WRITTEN BY A LEGACY WINNER, then
+ * Register 7.3: pending rows WRITTEN BY A LEGACY WINNER, then
  * upgraded to and DRAINED BY N.
  *
  * The legacy copy installs its own schema (v6 for 0.6.2, v7 for 0.6.3+)

@@ -9,7 +9,6 @@ use PHPUnit\Framework\TestCase;
 use TangibleDDD\Application\Correlation\Correlation;
 use TangibleDDD\Application\Events\Reactions;
 use TangibleDDD\Application\Outbox\OutboxConfig;
-use TangibleDDD\Application\Process\LongProcess;
 use TangibleDDD\Application\Process\ProcessRunner;
 use TangibleDDD\Application\Process\StartMode;
 use TangibleDDD\Domain\Events\IIntegrationEvent;
@@ -52,9 +51,11 @@ use function TangibleDDD\WordPress\register_delivery_hooks;
 use function TangibleDDD\WordPress\register_process_hooks;
 
 /**
- * Base of the register 7.3 cases: the rollback consumer `ddd_rb` composed
- * on N's schema v10 wp adapters in THIS process (what N's winner runs), and
- * the legacy winners as children (Legacy) on the same database.
+ * Base of the register 7.3 cases, which upgrade a 0.6 site to N: the
+ * fixture consumer `ddd_rb` composed on N's schema v10 wp adapters in THIS
+ * process (what N's winner runs), and the legacy copies as children (Legacy)
+ * on the same database. The names in this directory say "rollback" because
+ * it also tested going back to 0.6 until ADR 0033.
  *
  * Time is the wall clock on both sides (a 0.6 copy has no IClock). "Later"
  * is made by ageing rows and Action Scheduler actions (age()).
@@ -182,11 +183,6 @@ abstract class RollbackTestCase extends TestCase {
       $ids[] = $id;
     }
     return $ids;
-  }
-
-  protected function nStart(LongProcess $process): int {
-    $this->runner->start($process);
-    return (int) $this->wpdb->get_var("SELECT MAX(id) FROM `{$this->table('long_processes')}`");
   }
 
   /** One N relay tick (port-form relay, re-projection, restored redeliveries, stranded scan). */

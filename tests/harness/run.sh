@@ -4,7 +4,7 @@
 #   tests/harness/run.sh wp-integration   WP integration suite on MySQL 8.0 from an empty database
 #   tests/harness/run.sh loader           loader fixtures of register 7.2, all kinds (lib/loader.sh)
 #   tests/harness/run.sh core-pdo         Defaults/Pdo suite + two-process drain  (wave 3)
-#   tests/harness/run.sh compat           the wave-4 compatibility gate: code style, CR-PK-5, artifact, 7.2, 7.3
+#   tests/harness/run.sh compat           the wave-4 compatibility gate: code style, CR-PK-5, artifact, 7.2, 7.3 (upgrade from 0.6)
 #   tests/harness/run.sh conformance-wp   conformance scenarios on WordPress      (wave 2)
 #
 # Environment knobs are documented in tests/harness/lib/common.sh. Pinned
@@ -19,7 +19,7 @@ usage: tests/harness/run.sh <subcommand>
   wp-integration   WordPress integration suite on MySQL 8.0, fresh database
   loader           loader fixtures of register 7.2 on WordPress + MySQL 8.0 (every kind, no skips)
   core-pdo         ddd-core Defaults/Pdo: adapter suite, pdo conformance (both prepare modes, gated per id), two-process example
-  compat           wave-4 compatibility gate: no code-style drift, CR-PK-5 allowances expired, release artifact, every 7.2 case, 7.3 rollback fixtures
+  compat           wave-4 compatibility gate: no code-style drift, CR-PK-5 allowances expired, release artifact, every 7.2 case, 7.3 upgrade fixtures
   conformance-wp   conformance scenarios on WordPress + MySQL 8.0, fresh database (wp ids due by wave 3 gated)
 EOF
   exit 64
@@ -198,10 +198,10 @@ core_pdo() {
 #   artifact    tests/Compat/release-artifact.sh: git archive of the ref
 #               ships no tests/docs/tools/ddd-symfony/ddd-conformance
 #   7.2         `run.sh loader` unnarrowed: every 7.2 case, 0 skipped
-#   7.3         the rollback fixtures (wp, wave 4): the WordPress suite at
+#   7.3         the fixtures of an upgrade from 0.6: the WordPress suite at
 #               tests/Integration/Rollback/phpunit.xml of the ref (fixtures in
 #               tests/Compat/rollback), on a fresh database, with installed
-#               legacy winners; absent is a failure, not a skip
+#               legacy copies; absent is a failure, not a skip
 # DDD_COMPAT_SECTIONS picks a subset (for a partial local run; the gate runs
 # all). DDD_LOADER_CASES is refused: compat never narrows 7.2. With
 # DDD_DB_NAME set, the WordPress sections use <name>_l72 and <name>_r73.
@@ -294,11 +294,11 @@ compat() {
   [ "$failed" -eq 0 ] || exit 1
 }
 
-# 7.3 of compat: the wp-owned rollback fixtures (tests/Compat/rollback) inside
-# the WP integration bootstrap, on a fresh database, like conformance-wp.
-# The legacy winners are real installs: each ref of DDD_ROLLBACK_REFS
-# (default "v0.6.6 v0.6.5 v0.6.2"; register 7.3 names L-0.6.6 and L-0.6.2 as
-# rollback winners and 0.6.5 as the serializer) is exported from this clone,
+# 7.3 of compat: the upgrade from 0.6 (tests/Compat/rollback, which tested
+# going back too until ADR 0033) inside the WP integration bootstrap, on a
+# fresh database, like conformance-wp. The legacy copies are real installs:
+# each ref of DDD_ROLLBACK_REFS (default "v0.6.6 v0.6.5 v0.6.2": two schema
+# versions, and 0.6.5 as the serializer) is exported from this clone,
 # `composer install --no-dev`ed on the host, mounted read-only at /legacy and
 # passed to the suite as DDD_ROLLBACK_LEGACY="<version>=<dir> ...". Each
 # legacy run is a php child that loads only that copy (bin/legacy.php).
@@ -311,7 +311,7 @@ compat_rollback() {
   h_export "$H_EXPORT"
   local suite=tests/Integration/Rollback/phpunit.xml
   if [ ! -f "$H_EXPORT/$suite" ]; then
-    echo "FAIL 7.3: $suite is absent from the ref under test (the wp-owned rollback fixtures of register 7.3, wave 4)"
+    echo "FAIL 7.3: $suite is absent from the ref under test (the upgrade fixtures of register 7.3)"
     exit 1
   fi
   h_datastream "$H_EXPORT/.reference/tangible-datastream"
@@ -337,10 +337,10 @@ compat_rollback() {
   local plugin=/var/www/html/wp-content/plugins/tangible-ddd
   h_run "$plugin" php -d memory_limit=1G /harness/wp/install-tables.php
   H_EXTRA_MOUNTS=(-v "$legacy_root:/legacy:ro" -e "DDD_ROLLBACK_LEGACY=$legacy_env")
-  log "phpunit -c $suite (legacy winners: $legacy_env)"
+  log "phpunit -c $suite (legacy copies: $legacy_env)"
   h_run "$plugin" php -d memory_limit=1G vendor/bin/phpunit -c "$suite" \
     --cache-directory /tmp/phpunit-cache --do-not-cache-result --fail-on-skipped --fail-on-incomplete
-  log "7.3 rollback fixtures green on $DB_NAME"
+  log "7.3 upgrade fixtures green on $DB_NAME"
 }
 
 case "${1:-}" in

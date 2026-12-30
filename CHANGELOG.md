@@ -57,7 +57,7 @@ Guides for using 0.9 on each host:
 - Symfony: [examples/symfony/README.md](examples/symfony/README.md)
 - plain PHP with PDO: [examples/plain-php-durable/README.md](examples/plain-php-durable/README.md)
 
-Rolling a WordPress site back to 0.6.x: [docs/runbooks/rollback.md](docs/runbooks/rollback.md).
+Rolling a WordPress site back to 0.6.x was supported up to 0.9.7: [the guide, as of that release](https://github.com/TangibleInc/tangible-ddd/blob/v0.9.7/docs/runbooks/rollback.md).
 
 ### The package split
 

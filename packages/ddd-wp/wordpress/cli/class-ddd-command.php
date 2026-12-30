@@ -402,48 +402,6 @@ class DDD_Command {
     return [trim(substr($key, 0, $at)), trim(substr($key, $at + 1))];
   }
 
-  /**
-   * Drain the work a 0.6 winner cannot run, before a rollback: pending
-   * `{prefix}_ddd_redeliver` handler retries and `{prefix}_ddd_wakeup`
-   * intents run now, round after round, until none is left (each retry
-   * ends delivered or exhausted). The rollback runbook requires this; the
-   * command fails while anything remains.
-   *
-   * ## OPTIONS
-   *
-   * --before-rollback
-   * : Confirms the purpose (the only mode).
-   *
-   * [--consumer=<prefix>]
-   * : Only this consumer.
-   *
-   * [--max-rounds=<n>]
-   * : Give up after this many rounds.
-   * ---
-   * default: 10
-   * ---
-   *
-   * ## EXAMPLES
-   *
-   *     wp ddd drain --before-rollback
-   */
-  public function drain( $args, $assoc_args ) {
-    if ( ! Utils\get_flag_value( $assoc_args, 'before-rollback', false ) ) {
-      \WP_CLI::error( 'wp ddd drain only runs with --before-rollback.' );
-    }
-
-    $remaining = 0;
-    foreach ( $this->selected_consumers( $assoc_args ) as $handle ) {
-      $result = ( new \TangibleDDD\WordPress\Adapter\WpRollbackDrain( $handle->config() ) )->run( (int) ( $assoc_args['max-rounds'] ?? 10 ) );
-      \WP_CLI::log( sprintf( '[%s] ran %d actions in %d rounds; %d remain', $handle->prefix(), $result['ran'], $result['rounds'], $result['remaining'] ) );
-      $remaining += $result['remaining'];
-    }
-
-    $remaining > 0
-      ? \WP_CLI::error( "$remaining N-only actions remain; they would be lost on rollback. Re-run or inspect with `wp ddd ops`." )
-      : \WP_CLI::success( 'Nothing a 0.6 winner cannot run is pending. Safe to roll back.' );
-  }
-
   /** @return list<\TangibleDDD\Infra\Consumers\ConsumerHandle> */
   private function selected_consumers( array $assoc_args ): array {
     $all = \TangibleDDD\WordPress\consumers();
